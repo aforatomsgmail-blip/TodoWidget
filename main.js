@@ -89,6 +89,15 @@ function serve() {
           res.end(buf);
         });
       }
+      if (p.startsWith('/user/pic/')) {
+        const pf = picPath(p.slice(10));
+        if (!pf) { res.writeHead(404); return res.end(); }
+        return fs.readFile(pf, (err, buf) => {
+          if (err) { res.writeHead(404); return res.end(); }
+          res.writeHead(200, { 'Content-Type': TYPES[path.extname(pf)] || 'application/octet-stream', 'Cache-Control': 'max-age=86400' });
+          res.end(buf);
+        });
+      }
       const file = path.normalize(path.join(UI_DIR, p));
       if (!file.startsWith(UI_DIR + path.sep)) { res.writeHead(403); return res.end(); }
       fs.readFile(file, (err, buf) => {
@@ -184,6 +193,7 @@ function createWindow() {
   win.on('blur', () => setTimeout(keepOnTop, 60));
   setInterval(keepOnTop, 1500);
   const home = 'http://127.0.0.1:' + port + '/';
+  masBase = home;
   win.loadURL(home);
   win.once('ready-to-show', () => { win.show(); if (update) update.started(); });
   ['minimize', 'restore', 'hide', 'show'].forEach((ev) => win.on(ev, () => ytPlace(ytLastS)));
@@ -192,9 +202,11 @@ function createWindow() {
   win.on('move', dockMoved);
   win.on('moved', dockMoved);
   win.on('close', () => { rememberPosition(); flush(); });
-  win.on('closed', () => { win = null; rendererReady = false; ytDestroy(); });
+  win.on('closed', () => { win = null; rendererReady = false; ytDestroy(); masDestroy(); });
+  win.on('move', masPlace);
+  ['minimize', 'hide'].forEach((ev) => win.on(ev, () => masShow(null)));
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\//i.test(url)) shell.openExternal(url);
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(home)) e.preventDefault(); });
@@ -315,6 +327,7 @@ function dockMoved() {
 // The big screen: the widget's column on the left and a workspace beside it (the page draws it; this sizes the window).
 ipcMain.on('win:big', (e, on) => {
   if (!mine(e) || !win || win.isDestroyed()) return;
+  masShow(null);
   on = !!on;
   if (on === big) return;
   if (on) {
@@ -335,6 +348,7 @@ ipcMain.on('win:big', (e, on) => {
   log('big', on);
 });
 ipcMain.on('win:lockin', (e, on) => {
+  if (mine(e)) masShow(null);
   if (!mine(e) || !win || win.isDestroyed()) return;
   on = !!on;
   if (on === docked) return;
@@ -781,6 +795,97 @@ ipcMain.handle('mascot:clear', (e) => {
   return true;
 });
 
+/* ---------- more pictures of the person's own: the big screen's background, and pictures pinned to tasks ----------
+   Kept in a folder of their own in the data folder. A task's picture stays on disk while the program runs (so undo works)
+   and is swept away at a later start, once no task points to it. */
+const PIC_DIR = path.join(app.getPath('userData'), 'pictures');
+function picPath(name) { return typeof name === 'string' && /^(bg|task)-[a-z0-9]{6,16}\.(png|gif|webp|jpg)$/.test(name) ? path.join(PIC_DIR, name) : null; }
+ipcMain.handle('pic:add', (e, kind, bytes) => {
+  if (!mine(e) || (kind !== 'bg' && kind !== 'task')) return null;
+  let buf;
+  try { buf = Buffer.from(bytes); } catch (err) { return { error: 'type' }; }
+  if (buf.length < 16) return { error: 'type' };
+  if (buf.length > 8 * 1024 * 1024) return { error: 'size' };
+  const ext = pictureKind(buf);
+  if (!ext) return { error: 'type' };
+  const name = kind + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) + '.' + ext;
+  try { fs.mkdirSync(PIC_DIR, { recursive: true }); fs.writeFileSync(path.join(PIC_DIR, name), buf); } catch (err) { log('picture: could not save', err.message); return { error: 'save' }; }
+  if (kind === 'bg') {
+    const old = picPath(state.prefs.bigBg);
+    if (old) { try { fs.unlinkSync(old); } catch (err) { /* already gone */ } }
+    state.prefs.bigBg = name; persist();
+  }
+  log('picture', kind, ext, buf.length);
+  return { name: name };
+});
+ipcMain.handle('pic:drop', (e, name) => {   // only the background is removed at once
+  if (!mine(e) || name !== state.prefs.bigBg) return false;
+  const old = picPath(name);
+  if (old) { try { fs.unlinkSync(old); } catch (err) { /* already gone */ } }
+  delete state.prefs.bigBg; persist();
+  return true;
+});
+function picSweep() {
+  try {
+    const items = Array.isArray(state.items) ? state.items : [];
+    if (!items.length) return;   // an empty list may be a list that failed to load: keep everything
+    const used = new Set(items.map((x) => x && x.img).filter(Boolean)), now = Date.now();
+    if (state.prefs.bigBg) used.add(state.prefs.bigBg);
+    fs.readdirSync(PIC_DIR).forEach((n) => {
+      const f = picPath(n);
+      if (f && !used.has(n) && now - fs.statSync(f).mtimeMs > 86400000) fs.unlinkSync(f);
+    });
+  } catch (err) { /* no pictures yet */ }
+}
+
+/* ---------- the mascot at the widget's side ----------
+   A small window of its own beside the widget (left side; the right side when there is no room), shown only while the mascot
+   speaks. Clicks pass straight through it, so it never covers anything the person wants to press. */
+let mas = null, masTimer = 0, masUp = false, masBase = '';
+const MAS_W = 250, MAS_H = 150;
+function masDestroy() { clearTimeout(masTimer); masUp = false; if (mas && !mas.isDestroyed()) mas.destroy(); mas = null; }
+function masPlace() {
+  if (!masUp || !mas || mas.isDestroyed() || !win || win.isDestroyed()) return false;
+  const z = zoomNow(), b = win.getBounds(), w = Math.round(MAS_W * z), h = Math.round(MAS_H * z), lap = Math.round(13 * z);
+  let a;
+  try { a = screen.getDisplayMatching(b).workArea; } catch (err) { a = screen.getPrimaryDisplay().workArea; }
+  const flip = b.x - w + lap < a.x;
+  const r = { x: flip ? b.x + b.width - lap : b.x - w + lap, y: Math.max(a.y, Math.min(b.y + Math.round(26 * z), a.y + a.height - h)), width: w, height: h }, c = mas.getBounds();
+  if (c.x !== r.x || c.y !== r.y || c.width !== r.width || c.height !== r.height) mas.setBounds(r);
+  return flip;
+}
+function masShow(p) {
+  clearTimeout(masTimer);
+  if (!p || !win || win.isDestroyed() || docked || big || win.isMinimized() || !win.isVisible() || !masBase) {
+    if (masUp && mas && !mas.isDestroyed()) { masUp = false; mas.webContents.executeJavaScript('window.down&&down()', true).catch(() => {}); masTimer = setTimeout(() => { if (!masUp && mas && !mas.isDestroyed()) mas.hide(); }, 520); }
+    return;
+  }
+  const go = () => {
+    if (!mas || mas.isDestroyed()) return;
+    masUp = true;
+    const flip = masPlace(), z = zoomNow();
+    try { mas.webContents.setZoomFactor(z); } catch (err) { /* keep default */ }
+    mas.setAlwaysOnTop(state.prefs.pin !== false, 'screen-saver');
+    const img = typeof p.img === 'string' && mascotFile() ? '/user/mascot?v=' + encodeURIComponent(p.img) : '';
+    mas.webContents.executeJavaScript('say(' + JSON.stringify(String(p.text || '').slice(0, 200)) + ',' + JSON.stringify(img) + ',' + (flip ? 'true' : 'false') + ',' + (p.low ? 'true' : 'false') + ')', true).catch(() => {});
+    if (!mas.isVisible()) mas.showInactive();
+    masTimer = setTimeout(() => masShow(null), 5200);
+  };
+  if (mas && !mas.isDestroyed()) return go();
+  mas = new BrowserWindow({
+    show: false, width: MAS_W, height: MAS_H, frame: false, thickFrame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
+    resizable: false, movable: false, focusable: false, skipTaskbar: true, minimizable: false, maximizable: false, fullscreenable: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false }
+  });
+  mas.setIgnoreMouseEvents(true);
+  mas.webContents.on('will-navigate', (e) => e.preventDefault());
+  mas.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mas.webContents.once('did-finish-load', go);
+  mas.on('closed', () => { mas = null; masUp = false; });
+  mas.loadURL(masBase + 'mascot.html');
+}
+ipcMain.on('mascot:side', (e, p) => { if (mine(e)) masShow(p && typeof p === 'object' ? p : null); });
+
 /* ---------- updates and a memory note in the log ---------- */
 ipcMain.handle('update:state', (e) => (mine(e) ? { version: VERSION, ready: update ? update.ready() : null } : null));
 ipcMain.handle('update:check', async (e) => (mine(e) && update ? { version: VERSION, ready: await update.check() } : null));
@@ -824,6 +929,7 @@ if (!app.requestSingleInstanceLock()) {
     runImport();
     watchImport();
     port = await serve();
+    picSweep();
     createWindow();
   });
   app.on('before-quit', flush);

@@ -295,3 +295,20 @@ html.xtonly .xtbar::before{content:"";position:absolute;inset:0;z-index:-1;backg
 html.xtonly .scroll{padding-top:4px;-webkit-mask-image:none;mask-image:none}
 html.xlockt #gmode,html.xlockt .xfil{display:none!important}
 html.xlockt .scroll{max-height:250px}
+
+/* ----- a link and a picture pinned to a task ----- */
+.xpin{flex:none;display:inline-flex;align-items:center;gap:4px;max-width:150px;height:19px;padding:0 7px 0 5px;background:rgba(255,255,255,.14);color:var(--w);font-size:11px;font-weight:600;line-height:1;transition:background .12s,color .12s}
+.xpin:hover,.xpin:focus-visible{background:var(--w);color:var(--k)}
+.xpin svg{flex:none;width:12px;height:12px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linecap:round}
+.xpin span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xpin.xthumb{padding:0;width:30px;height:19px;background:#000;outline:1px solid rgba(255,255,255,.35)}
+.xpin.xthumb img{display:block;width:100%;height:100%;object-fit:cover}
+.xpin.xthumb:hover,.xpin.xthumb:focus-visible{outline:2px solid var(--w)}
+.xurl{flex:1;min-width:120px}
+.xview{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:14px;background:rgba(0,0,0,.9);cursor:zoom-out;app-region:no-drag;-webkit-app-region:no-drag}
+.xview img{max-width:calc(100vw - 28px);max-height:calc(100vh - 28px);object-fit:contain;box-shadow:0 0 0 2px var(--w)}
+
+/* computer: the mascot lives beside the widget, so the widget keeps no band on top for it (the big screen still does) */
+html.mside:not(.xbig) .stage{height:0!important}
+html.mside:not(.xbig) .mas,html.mside:not(.xbig) .mhands{display:none!important}
+html.widget.mside:not(.xbig) .bd{top:8px}

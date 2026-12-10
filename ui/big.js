@@ -105,7 +105,10 @@
     }
     if (c) {
       list.push(tool('−', 'ซูมออก', () => zoomBy(1 / 1.2)), tool(Math.round(c.z * 100) + '%', 'กลับเป็น 100%', () => { c.z = 1; place(); drawHead(); }), tool('+', 'ซูมเข้า', () => zoomBy(1.2)), tool('พอดีจอ', 'ย่อให้เห็นทั้งหมด', () => fitAll()));
-      if (view === 'flow' && !gm) list.push(sep(), tool(side ? 'เรียงลงล่าง' : 'เรียงแผ่ข้าง', 'สลับการจัดเรียงการ์ด', () => { side = !side; T.setPref('bigSide', side); draw(); fitAll(.6); }));
+      if (view === 'flow' && !gm) {
+        list.push(sep(), tool(side ? 'เรียงลงล่าง' : 'เรียงแผ่ข้าง', 'สลับการจัดเรียงการ์ด', () => { side = !side; T.setPref('bigSide', side); off = {}; saveOff(); draw(); fitAll(.6); }));
+        if (Object.keys(off).length) list.push(tool('จัดเรียงใหม่', 'คืนการ์ดที่ลากไว้กลับเข้าแถว', tidy));
+      }
       list.push(sep());
     }
     const u = tool('↶', 'เลิกทำ (Ctrl+Z)', () => step(-1)), r = tool('↷', 'ทำซ้ำ (Ctrl+Y)', () => step(1));
@@ -167,7 +170,7 @@
   function fitAll(least) {
     const c = cam[view]; if (!c || !size.w) return;
     const r = stage.getBoundingClientRect(), z = Math.max(typeof least === 'number' ? least : .25, Math.min(1, (r.width - 56) / size.w, (r.height - 56) / size.h));
-    c.z = z; c.x = Math.max(28, (r.width - size.w * z) / 2); c.y = Math.max(18, (r.height - size.h * z) / 2); place(); drawHead();
+    c.z = z; c.x = Math.max(28, (r.width - size.w * z) / 2) - (size.ox || 0) * z; c.y = Math.max(18, (r.height - size.h * z) / 2) - (size.oy || 0) * z; place(); drawHead();
   }
   stage.addEventListener('wheel', (e) => {
     if (!cam[view]) return;
@@ -175,11 +178,15 @@
     const r = stage.getBoundingClientRect();
     if (e.ctrlKey || !e.shiftKey) zoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top); else { cam[view].x -= e.deltaY; place(); }
   }, { passive: false });
+  // moving the view: hold the middle mouse button and drag (or Alt + left drag, for a laptop without a middle button)
   let panning = null;
   stage.addEventListener('pointerdown', (e) => {
-    if (!cam[view] || e.button !== 0 || e.target.closest('.fb-card,.fb-work,.fb-add,.mp-st,button,input,textarea')) return;
+    if (!cam[view] || !(e.button === 1 || (e.button === 0 && e.altKey))) return;
+    e.preventDefault();
     panning = { x: e.clientX, y: e.clientY, cx: cam[view].x, cy: cam[view].y }; stage.classList.add('pan'); stage.setPointerCapture(e.pointerId); closePop();
   });
+  stage.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });   // no auto-scroll mark on a middle press
+  stage.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
   stage.addEventListener('pointermove', (e) => { if (!panning) return; cam[view].x = panning.cx + e.clientX - panning.x; cam[view].y = panning.cy + e.clientY - panning.y; place(); });
   const endPan = () => { panning = null; stage.classList.remove('pan'); };
   stage.addEventListener('pointerup', endPan); stage.addEventListener('pointercancel', endPan);
@@ -190,9 +197,21 @@
     tick.type = 'button'; tick.innerHTML = CHECK; tick.setAttribute('role', 'checkbox'); tick.setAttribute('aria-checked', t.done ? 'true' : 'false'); tick.setAttribute('aria-label', t.text);
     tick.onclick = () => toggle(t);
     if (t.g) tick.disabled = !t.mayTick && !t.mayUntick;
-    else { text.title = 'ดับเบิลคลิกเพื่อแก้ · ลากไปวางที่โปรเจกต์อื่นได้'; text.ondblclick = () => edit(text, t.text, (v) => { t.text = v; }); }
+    else { text.title = 'ดับเบิลคลิกเพื่อแก้ · ลากไปวางที่โปรเจกต์อื่นได้ · คลิกขวาเพื่อใส่ลิงก์หรือรูป'; text.ondblclick = () => edit(text, t.text, (v) => { t.text = v; }); }
     if (flash === t.id && t.done) row.classList.add('flash');
     row.append(tick, text);
+    const X = window.TWX;
+    if (!t.g && X && X.pins) {
+      X.pins(t).forEach((n) => row.append(n));
+      row.oncontextmenu = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        T.music.menu(e.clientX, e.clientY, [{ head: clip(t.text, 30) },
+          { label: t.link ? 'แก้ลิงก์…' : 'ใส่ลิงก์…', run: () => edit(text, t.link || 'https://', (v) => { const u = X.cleanLink(v); if (u) t.link = u; else T.toast('ลิงก์นี้ใช้ไม่ได้ ลองวางลิงก์ที่ขึ้นต้นด้วย https://'); }) },
+          t.link ? { label: 'ลบลิงก์', run: () => { delete t.link; commit(); } } : null,
+          T.W && T.W.pic ? { label: t.img ? 'เปลี่ยนรูป…' : 'ใส่รูป…', run: () => X.pickPic((n) => { t.img = n; commit(); }) } : null,
+          t.img ? { label: 'ลบรูป', run: () => { delete t.img; commit(); } } : null].filter(Boolean));
+      };
+    }
     if (!t.done && t.due > 0) { const d = new Date(t.due), tag = el('em', t.due < Date.now() ? 'late' : null, d.getDate() + '/' + (d.getMonth() + 1)); row.append(tag); }
     if (t.g) return row;
     row.draggable = true;
@@ -207,11 +226,9 @@
     h.append(name, el('i', null, d + '/' + n)); fill.style.width = (n ? d / n * 100 : 0) + '%'; prog.append(fill); c.append(h, prog);
     o.ts.forEach((t) => c.append(taskRow(t)));
     if (p.id) {
-      name.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ · ลากหัวการ์ดไปวางที่ Work อื่นได้';
+      name.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ · ลากหัวการ์ดเพื่อย้ายที่ หรือวางบน Work อื่นเพื่อย้ายโปรเจกต์';
       name.ondblclick = () => edit(name, p.name, (v) => { p.name = v; });
-      h.draggable = true;
-      h.ondragstart = (e) => { drag = { p: p }; c.classList.add('fb-drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.name); };
-      h.ondragend = () => { drag = null; c.classList.remove('fb-drag'); };
+      grab(h, c, p.id, p);
       const inp = el('input', 'fb-new'); inp.type = 'text'; inp.maxLength = 300; inp.placeholder = '+ เพิ่มงาน แล้วกด Enter'; inp.setAttribute('aria-label', 'เพิ่มงานใน ' + p.name);
       inp.onkeydown = (e) => {
         e.stopPropagation();
@@ -232,64 +249,111 @@
     return c;
   }
   let refocus = null;
+  // Where the person dragged things, kept as an offset from the tidy layout: a Work carries its whole group, a Project card moves alone.
+  let off = (T.prefs.bigOff && typeof T.prefs.bigOff === 'object' && !Array.isArray(T.prefs.bigOff)) ? T.prefs.bigOff : {}, parts = null, mv = null;
+  const offOf = (id) => { const o = id && off[id]; return Array.isArray(o) ? o : [0, 0]; };
+  function saveOff() {
+    const live = {}; items().forEach((x) => { live[x.id] = 1; });
+    Object.keys(off).forEach((k) => { const o = off[k]; if ((!live[k] && k[0] !== '~') || !Array.isArray(o) || (!o[0] && !o[1])) delete off[k]; });
+    T.setPref('bigOff', off);
+  }
+  function tidy() {
+    const was = JSON.stringify(off); off = {}; saveOff(); draw(); fitAll(.6);
+    T.toast('จัดเรียงใหม่แล้ว', () => { try { off = JSON.parse(was); } catch (e) { off = {}; } saveOff(); draw(); }, 'เลิกทำ', 7000);
+  }
+  // left drag: on a Work it moves the Work with its cards, on a card's header it moves that card (dropped on another Work, the project joins it)
+  function grab(handle, node, id, p) {
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.altKey || !id || e.target.closest('input,button,textarea')) return;
+      const o = offOf(id); mv = { id: id, node: node, p: p, x: e.clientX, y: e.clientY, ox: o[0], oy: o[1], go: false, over: null };
+    });
+  }
+  window.addEventListener('pointermove', (e) => {
+    if (!mv) return;
+    const dx = e.clientX - mv.x, dy = e.clientY - mv.y;
+    if (!mv.go) { if (Math.abs(dx) + Math.abs(dy) < 5) return; mv.go = true; mv.node.classList.add('fb-moving'); stage.classList.add('moving'); closePop(); }
+    const z = cam.flow.z || 1; off[mv.id] = [Math.round(mv.ox + dx / z), Math.round(mv.oy + dy / z)]; layoutFlow();
+    if (!mv.p) return;
+    const under = document.elementFromPoint(e.clientX, e.clientY), wn = under && under.closest ? under.closest('.fb-work') : null, to = wn && wn.dataset.w && wn.dataset.w !== mv.p.work ? wn : null;
+    if (mv.over !== to) { if (mv.over) mv.over.classList.remove('over'); if (to) to.classList.add('over'); mv.over = to; }
+  });
+  const dropMove = () => {
+    const m = mv; mv = null; if (!m || !m.go) return;
+    m.node.classList.remove('fb-moving'); stage.classList.remove('moving');
+    if (m.over && m.p) { m.over.classList.remove('over'); m.p.work = m.over.dataset.w; delete off[m.id]; saveOff(); commit(); return; }
+    saveOff(); drawHead();
+  };
+  window.addEventListener('pointerup', dropMove); window.addEventListener('pointercancel', dropMove);
+
   function drawFlow() {
     const tr = tree(false), cv = el('div', 'bg-canvas'), wires = document.createElementNS(NS, 'svg'); wires.setAttribute('class', 'fb-wires');
+    const wire = document.createElementNS(NS, 'path'); wires.append(wire);
     cv.append(wires); stage.replaceChildren(cv); stage.classList.remove('text');
-    let y = 20, maxX = 0, path = '';
-    tr.forEach((g) => {
+    parts = { wire: wire, groups: tr.map((g) => {
       const w = g.w, wn = el('div', 'fb-work'), name = el('b', null, w.name), all = g.ps.reduce((a, o) => a + o.ts.length, 0), done = g.ps.reduce((a, o) => a + o.ts.filter((t) => t.done).length, 0);
       wn.append(name, el('i', null, w.g ? (w.role ? w.role + ' · ' : '') + done + '/' + all + ' งาน' : g.ps.length + ' โปรเจกต์ · ' + done + '/' + all + ' งาน')); cv.append(wn);
-      wn.style.left = '0px'; wn.style.top = y + 'px';
       if (w.id) {
-        name.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ'; name.ondblclick = () => edit(name, w.name, (v) => { w.name = v; });
-        wn.ondragover = (e) => { if (drag && drag.p && drag.p.work !== w.id) { e.preventDefault(); wn.classList.add('over'); } };
-        wn.ondragleave = () => wn.classList.remove('over');
-        wn.ondrop = (e) => { e.preventDefault(); wn.classList.remove('over'); if (!drag || !drag.p) return; const p = drag.p; drag = null; p.work = w.id; commit(); };
+        wn.dataset.w = w.id;
+        name.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ · ลากเพื่อย้ายทั้งกลุ่ม'; name.ondblclick = () => edit(name, w.name, (v) => { w.name = v; });
       }
-      const wh = wn.offsetHeight, cards = g.ps.map(card);
-      cards.forEach((c) => cv.append(c));
+      const key = w.id || (w.g ? null : '~' + w.name);
+      if (key) { wn.title = 'ลากเพื่อย้าย Work พร้อมการ์ดทั้งกลุ่ม'; grab(wn, wn, key, null); }
+      const cards = g.ps.map((o) => ({ o: o, c: card(o) }));
+      cards.forEach((k) => cv.append(k.c));
+      let add = null;
+      if (w.id) {
+        add = el('button', 'fb-add', '+ โปรเจกต์'); add.type = 'button';
+        add.onclick = () => { const p = { id: T.uid('p'), type: 'project', name: 'Project ' + (g.ps.length + 1), created: Date.now(), collapsed: false, work: w.id }; items().push(p); refocus = p.id; commit(); };
+        cv.append(add);
+      }
+      return { w: w, key: key, wn: wn, cards: cards, add: add };
+    }) };
+    layoutFlow();
+    if (!tr.length) stage.append(empty('ยังไม่มีงาน', 'กด + Work มุมขวาบน เพื่อเริ่ม Work แรก หรือเลือกจากแม่แบบ'));
+    else if (tr[0].w.g && !tr[0].ps.length) stage.append(empty('ยังไม่มีงาน', tr[0].w.wait ? 'กำลังรอข้อมูลของ Group จากสมาชิกที่ออนไลน์' : 'ยังไม่มีงานใน Group นี้ รอ Head สั่งงาน'));
+    stage.append(el('div', 'bg-hint', gmode() ? 'กดเมาส์กลางค้างแล้วลากเพื่อเลื่อน (หรือ Alt + ลาก) · ล้อเมาส์เพื่อซูม' : 'กดเมาส์กลางค้างแล้วลากเพื่อเลื่อน (หรือ Alt + ลาก) · ล้อเมาส์เพื่อซูม · ลาก Work หรือหัวการ์ดเพื่อย้ายที่ · ดับเบิลคลิกเพื่อแก้ชื่อ'));
+    place();
+    if (refocus) { const f = cv.querySelector('.fb-new[data-p="' + refocus + '"]'); refocus = null; if (f) f.focus({ preventScroll: true }); }
+  }
+  // puts every Work and card at its place and draws the wires. The tidy layout is worked out first; what the person dragged is added on top.
+  function layoutFlow() {
+    if (!parts || view !== 'flow') return;
+    let y = 20, path = '', x0 = 0, y0 = 0, x1 = 200, y1 = 60;
+    const put = (n, x, yy, w) => { x = Math.round(x); yy = Math.round(yy); n.style.left = x + 'px'; n.style.top = yy + 'px'; if (w) { x0 = Math.min(x0, x); y0 = Math.min(y0, yy); x1 = Math.max(x1, x + w); y1 = Math.max(y1, yy + n.offsetHeight); } };
+    parts.groups.forEach((g) => {
+      const w = g.w, wn = g.wn, go = offOf(g.key), gx = go[0], gy = go[1], wh = wn.offsetHeight;
+      put(wn, gx, y + gy, 200);
       let bottom = y + wh;
       if (side) {
         // rows of four under the Work; one trunk runs down its left side and feeds a bus above each row
         let rowY = y + wh + 30, tall = 0;
-        cards.forEach((c, i) => {
+        g.cards.forEach((k, i) => {
+          const c = k.c, po = offOf(k.o.p.id);
           if (i && i % 4 === 0) { rowY += tall + 34; tall = 0; }
-          const x = 26 + (i % 4) * 312;
-          c.style.left = x + 'px'; c.style.top = rowY + 'px'; tall = Math.max(tall, c.offsetHeight);
-          path += 'M22 ' + (y + wh) + 'V' + (rowY - 18) + 'H' + (x + 14) + 'l12 12V' + rowY;
-          maxX = Math.max(maxX, x + 290);
+          const x = 26 + (i % 4) * 312, ax = x + gx + po[0], ay = rowY + gy + po[1];
+          put(c, ax, ay, 290); c.classList.toggle('fb-own', !!(po[0] || po[1])); tall = Math.max(tall, c.offsetHeight);
+          path += 'M' + (22 + gx) + ' ' + (y + wh + gy) + 'V' + (ay - 18) + 'H' + (ax + 14) + 'l12 12V' + ay;
         });
         bottom = rowY + tall;
       } else {
         // columns beside the Work, each filled to about one screen; a bus above the columns feeds the later ones
         let x = 262, cy = y, col = 0;
-        const from = y + wh / 2;
-        cards.forEach((c) => {
-          const h = c.offsetHeight;
+        const from = y + wh / 2 + gy;
+        g.cards.forEach((k) => {
+          const c = k.c, po = offOf(k.o.p.id), h = c.offsetHeight, moved = !!(po[0] || po[1]);
           if (cy > y && cy + h - y > 700) { x += 312; cy = y; col++; }
-          c.style.left = x + 'px'; c.style.top = cy + 'px';
-          const ty = cy + 20;
-          if (!col) path += 'M204 ' + from + 'H228' + (Math.abs(ty - from) > 14 ? 'V' + (ty - 12 * Math.sign(ty - from)) + 'l12 ' + (12 * Math.sign(ty - from)) : 'L240 ' + ty) + 'H262';
-          else path += 'M204 ' + from + 'H228V' + (y - 14) + 'H' + (x - 24) + 'V' + (ty - 12) + 'l12 12H' + x;
+          const ax = x + gx + po[0], ay = cy + gy + po[1], ty = ay + 20;
+          put(c, ax, ay, 290); c.classList.toggle('fb-own', moved);
+          if (!col || moved) path += 'M' + (204 + gx) + ' ' + from + 'H' + (228 + gx) + (Math.abs(ty - from) > 14 ? 'V' + (ty - 12 * Math.sign(ty - from)) + 'l12 ' + (12 * Math.sign(ty - from)) : 'L' + (240 + gx) + ' ' + ty) + 'H' + ax;
+          else path += 'M' + (204 + gx) + ' ' + from + 'H' + (228 + gx) + 'V' + (y - 14 + gy) + 'H' + (ax - 24) + 'V' + (ty - 12) + 'l12 12H' + ax;
           bottom = Math.max(bottom, cy + h); cy += h + 16;
         });
-        maxX = Math.max(maxX, cards.length ? x + 290 : 200);
       }
-      if (w.id) {
-        const add = el('button', 'fb-add', '+ โปรเจกต์'); add.type = 'button'; add.style.left = '8px'; add.style.top = (y + wh + 8) + 'px';
-        add.onclick = () => { const p = { id: T.uid('p'), type: 'project', name: 'Project ' + (g.ps.length + 1), created: Date.now(), collapsed: false, work: w.id }; items().push(p); refocus = p.id; commit(); };
-        if (side) { add.style.left = '214px'; add.style.top = (y + 8) + 'px'; }
-        cv.append(add); if (!side) bottom = Math.max(bottom, y + wh + 34);
-      }
+      if (g.add) { if (side) put(g.add, 214 + gx, y + 8 + gy); else { put(g.add, 8 + gx, y + wh + 8 + gy); bottom = Math.max(bottom, y + wh + 34); } }
       y = bottom + 46;
     });
-    const p = document.createElementNS(NS, 'path'); p.setAttribute('d', path || 'M0 0'); wires.append(p);
-    size.w = Math.max(maxX, 200); size.h = Math.max(y - 46, 60);
-    if (!tr.length) stage.append(empty('ยังไม่มีงาน', 'กด + Work มุมขวาบน เพื่อเริ่ม Work แรก หรือเลือกจากแม่แบบ'));
-    else if (tr[0].w.g && !tr[0].ps.length) stage.append(empty('ยังไม่มีงาน', tr[0].w.wait ? 'กำลังรอข้อมูลของ Group จากสมาชิกที่ออนไลน์' : 'ยังไม่มีงานใน Group นี้ รอ Head สั่งงาน'));
-    stage.append(el('div', 'bg-hint', 'ลากพื้นหลังเพื่อเลื่อน · ล้อเมาส์เพื่อซูม · ลากงานไปวางที่การ์ดอื่น · ดับเบิลคลิกเพื่อแก้ชื่อ'));
-    place();
-    if (refocus) { const f = cv.querySelector('.fb-new[data-p="' + refocus + '"]'); refocus = null; if (f) f.focus({ preventScroll: true }); }
+    parts.wire.setAttribute('d', path || 'M0 0');
+    size.ox = x0; size.oy = y0; size.w = Math.max(x1 - x0, 200); size.h = Math.max(y1 - y0, 60);
   }
   function empty(a, b) { const d = el('div', 'bg-empty'); d.append(el('b', null, a), el('span', null, b)); return d; }
 
@@ -332,9 +396,9 @@
       y = top + n * ROW + 40;
     });
     trainAt = seen;
-    size.w = maxX; size.h = Math.max(y - 40, 80); svg.setAttribute('width', size.w); svg.setAttribute('height', size.h);
+    size.ox = 0; size.oy = 0; size.w = maxX; size.h = Math.max(y - 40, 80); svg.setAttribute('width', size.w); svg.setAttribute('height', size.h);
     if (!tr.length) stage.append(empty('ยังไม่มีสายให้วิ่ง', 'เพิ่มงานในโปรเจกต์ก่อน แต่ละโปรเจกต์ที่มีงานจะเป็นหนึ่งสาย งานแต่ละข้อเป็นหนึ่งสถานี'));
-    stage.append(el('div', 'bg-hint', 'คลิกสถานีเพื่อติ๊กงาน รถจะวิ่งไปสถานีถัดไป · ลากพื้นหลังเพื่อเลื่อน · ล้อเมาส์เพื่อซูม'));
+    stage.append(el('div', 'bg-hint', 'คลิกสถานีเพื่อติ๊กงาน รถจะวิ่งไปสถานีถัดไป · กดเมาส์กลางค้างแล้วลากเพื่อเลื่อน (หรือ Alt + ลาก) · ล้อเมาส์เพื่อซูม'));
     place();
   }
 
@@ -345,7 +409,7 @@
       if (g.w.id) out.push('# ' + g.w.name);
       g.ps.forEach((o) => {
         if (o.p.id) out.push('## ' + o.p.name);
-        o.ts.forEach((t) => out.push('- [' + (t.done ? 'x' : ' ') + '] ' + t.text));
+        o.ts.forEach((t) => out.push('- [' + (t.done ? 'x' : ' ') + '] ' + t.text + (t.link ? ' 🔗 ' + t.link : '') + (t.img ? ' 🖼 ' + t.img : '')));
         out.push('');
       });
     });
@@ -361,18 +425,24 @@
       let done = false;
       if ((m = /^[-*•]\s*\[( |x|X|✓|✔)?\]\s*(.*)$/.exec(s))) { done = !!m[1] && m[1] !== ' '; s = m[2]; }
       else { s = s.replace(/^[-*•]\s*/, ''); }
+      // a link (🔗 or <…> in front of it) and a picture (🖼 and its file name) pinned to the task
+      let link = null, img = null;
+      s = s.replace(/\s*🖼\uFE0F?\s*(task-[a-z0-9]+\.(?:png|gif|webp|jpg))/gi, (m0, n) => { if (!img) img = n.toLowerCase(); return ''; });
+      s = s.replace(/\s*(?:🔗\s*|<)(https?:\/\/[^\s<>]+)>?/gi, (m0, u) => { if (!link) link = u.slice(0, 500); return ''; });
       if (/(✅|☑️?|✔️?)\s*$/.test(s)) { done = true; s = s.replace(/\s*(✅|☑️?|✔️?)\s*$/, ''); }
       s = s.replace(/\s*(⏳|⌛)\s*$/, '').trim().slice(0, 300);
-      if (s) rows.push({ k: 't', text: s, done: done });
+      if (s) rows.push({ k: 't', text: s, done: done, link: link, img: img });
     });
     return rows;
   }
+  const notePics = [];
   function saveNote() {
     const rows = parse(noteText);
     if (!rows.some((r) => r.k === 't') && !rows.length) { T.toast('ยังไม่มีอะไรให้บันทึก พิมพ์งานขึ้นต้นด้วย - ก่อน'); return; }
     const all = items(), before = JSON.stringify(all), now = Date.now(), keep = new Set(), known = {};
     all.filter(T.isP).forEach((p) => { known[p.id] = 1; });
-    let w = null, p = null, n = 0, add = 0, tick = 0;
+    let w = null, p = null, n = 0, add = 0, tick = 0, pin = 0;
+    const pics = {}; all.forEach((x) => { if (x.img) pics[x.img] = 1; }); notePics.forEach((x) => { pics[x] = 1; });   // a picture name must be one the program already keeps
     const find = (ok) => all.find((x) => !keep.has(x) && ok(x)), mk = (x) => { all.push(x); return x; };
     rows.forEach((r) => {
       if (r.k === 'w') { w = find((x) => T.isW(x) && String(x.name).trim() === r.name) || mk({ id: T.uid('w'), type: 'work', name: r.name, created: now + n++, collapsed: false }); keep.add(w); p = null; }
@@ -384,13 +454,16 @@
         let t = find((x) => T.isT(x) && String(x.text).trim() === r.text && (pid ? x.project === pid : (!x.project || !known[x.project])));
         if (!t) { t = mk({ id: T.uid('t'), text: r.text, done: r.done, created: now + n++, doneAt: r.done ? now : null }); if (pid) t.project = pid; add++; }
         else if (!!t.done !== r.done) { t.done = r.done; t.doneAt = r.done ? now : null; tick++; }
+        const im = r.img && pics[r.img] ? r.img : null;
+        if ((t.link || null) !== r.link) { if (r.link) t.link = r.link; else delete t.link; pin++; }
+        if ((t.img || null) !== im) { if (im) t.img = im; else delete t.img; pin++; }
         keep.add(t);
       }
     });
     let gone = 0;
     for (let i = all.length - 1; i >= 0; i--) { const x = all[i]; if ((T.isT(x) || T.isP(x) || T.isW(x)) && !keep.has(x)) { all.splice(i, 1); gone++; } }
     noteDirty = false; commit(); draw();
-    T.toast('บันทึกแล้ว: เพิ่ม ' + add + ' · ติ๊กเปลี่ยน ' + tick + ' · ลบ ' + gone, () => { restore(before); noteDirty = false; }, 'เลิกทำ', 9000);
+    T.toast('บันทึกแล้ว: เพิ่ม ' + add + ' · ติ๊กเปลี่ยน ' + tick + ' · ลบ ' + gone + (pin ? ' · ลิงก์/รูป ' + pin : ''), () => { restore(before); noteDirty = false; }, 'เลิกทำ', 9000);
   }
   function drawNote() {
     if (gmode()) {
@@ -421,12 +494,25 @@
       if (!ta.value.slice(s + name.length).trim()) ta.scrollTop = ta.scrollHeight;
       else if (y < ta.scrollTop + lh || y > ta.scrollTop + ta.clientHeight - lh * 3) ta.scrollTop = Math.max(0, y - ta.clientHeight / 2);
     };
+    const pinLine = (text, pick) => {   // text goes to the end of the cursor's line; the last `pick` letters are left selected
+      const v = ta.value, at = ta.selectionStart, ls = v.lastIndexOf('\n', at - 1) + 1, e = v.indexOf('\n', at), le = e < 0 ? v.length : e, cur = v.slice(ls, le).trim();
+      if (!cur || /^#/.test(cur)) { T.toast('วางเคอร์เซอร์บนบรรทัดงานก่อน แล้วกดอีกครั้ง'); ta.focus(); return; }
+      ta.focus(); ta.setSelectionRange(le, le);
+      if (!document.execCommand('insertText', false, text)) ta.setRangeText(text, le, le, 'end');
+      ta.setSelectionRange(le + text.length - pick, le + text.length); ta.oninput();
+    };
     const adds = el('div', 'np-add');
     adds.append(tool('+ Work', 'เพิ่มบรรทัด Work ใหม่ตรงที่เคอร์เซอร์อยู่', () => addLine('# ', en ? 'New Work' : 'Work ใหม่', true)),
       tool('+ Project', 'เพิ่มบรรทัดโปรเจกต์ใหม่ตรงที่เคอร์เซอร์อยู่', () => addLine('## ', en ? 'New project' : 'โปรเจกต์ใหม่', true)),
-      tool('+ Note', 'เพิ่มบรรทัดงานใหม่ตรงที่เคอร์เซอร์อยู่', () => addLine('- [ ] ', en ? 'New task' : 'งานใหม่', false)));
+      tool('+ Note', 'เพิ่มบรรทัดงานใหม่ตรงที่เคอร์เซอร์อยู่', () => addLine('- [ ] ', en ? 'New task' : 'งานใหม่', false)),
+      tool('+ Link', 'ใส่ลิงก์ให้งานในบรรทัดที่เคอร์เซอร์อยู่', () => pinLine(' 🔗 https://', 8)));
+    if (T.W && T.W.pic && window.TWX && window.TWX.pickPic) adds.append(tool('+ รูป', 'ใส่รูปให้งานในบรรทัดที่เคอร์เซอร์อยู่', () => {
+      const v = ta.value, at = ta.selectionStart, cur = v.slice(v.lastIndexOf('\n', at - 1) + 1, v.indexOf('\n', at) < 0 ? v.length : v.indexOf('\n', at)).trim();
+      if (!cur || /^#/.test(cur)) { T.toast('วางเคอร์เซอร์บนบรรทัดงานก่อน แล้วกดอีกครั้ง'); ta.focus(); return; }
+      window.TWX.pickPic((name) => { notePics.push(name); pinLine(' 🖼 ' + name, 0); });
+    }));
     const save = tool('บันทึกเป็นงาน', 'เขียนข้อความนี้กลับเป็นรายการงาน (Ctrl+S)', saveNote, 'red'), reload = tool('ดึงจากรายการใหม่', 'ทิ้งที่พิมพ์ไว้ แล้วเขียนข้อความใหม่จากรายการงานตอนนี้', () => { noteDirty = false; draw(); });
-    const how = document.createElement('code'); how.textContent = '# ชื่อ Work\n## ชื่อโปรเจกต์\n- [ ] งานที่ยังไม่เสร็จ\n- [x] งานที่เสร็จแล้ว\n- งานใหม่ พิมพ์แค่นี้ก็ได้';
+    const how = document.createElement('code'); how.textContent = '# ชื่อ Work\n## ชื่อโปรเจกต์\n- [ ] งานที่ยังไม่เสร็จ\n- [x] งานที่เสร็จแล้ว\n- งานใหม่ พิมพ์แค่นี้ก็ได้\n- [ ] งาน 🔗 ลิงก์ 🖼 รูป';
     sideBox.append(el('b', null, 'Notepad'), adds, el('span', null, 'พิมพ์ทั้งรายการเป็นข้อความ แล้วกดบันทึก งานที่ลบออกจากข้อความจะถูกลบจากรายการด้วย (กดเลิกทำได้) ลงท้ายบรรทัดด้วย ✅ ก็นับว่าเสร็จ'), how, save, reload, state);
     wrap.append(ta, sideBox); stage.replaceChildren(wrap); stage.classList.add('text'); mark();
   }

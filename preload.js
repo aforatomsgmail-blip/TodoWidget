@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld('widget', {
     set: (bytes) => ipcRenderer.invoke('mascot:set', bytes),
     clear: () => ipcRenderer.invoke('mascot:clear')
   },
+  mascotSide: (say) => ipcRenderer.send('mascot:side', say),
+  pic: {
+    add: (kind, bytes) => ipcRenderer.invoke('pic:add', kind, bytes),
+    drop: (name) => ipcRenderer.invoke('pic:drop', name)
+  },
   update: {
     state: () => ipcRenderer.invoke('update:state'),
     check: () => ipcRenderer.invoke('update:check'),

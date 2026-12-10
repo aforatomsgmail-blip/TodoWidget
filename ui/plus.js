@@ -68,6 +68,50 @@
   }
   function dateValue(ms) { var d = new Date(ms); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); }
 
+  /* ----- a link and a picture pinned to a task (the picture file is kept by the program, on the computer) ----- */
+  var SVG_LINK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M6 8l2-2M5.6 4.4l1.3-1.3a2.5 2.5 0 013.5 3.5L9.1 7.9M8.4 9.6l-1.3 1.3a2.5 2.5 0 01-3.5-3.5L4.9 6.1"/></svg>';
+  function say(text) { var T = window.TW; if (T) T.toast(text, null, null, 6000); }
+  function cleanLink(v) {   // '' = no link, null = not a link
+    v = String(v || '').trim(); if (!v) return '';
+    if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+    return /^https?:\/\/[^\s<>"]{3,}$/i.test(v) ? v.slice(0, 500) : null;
+  }
+  function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return 'ลิงก์'; } }
+  function picUrl(n) { return '/user/pic/' + encodeURIComponent(n); }
+  function showPic(n) {
+    var v = el('div', 'xview'), i = el('img'); i.src = picUrl(n); i.alt = ''; v.append(i); v.title = 'คลิกเพื่อปิด';
+    var esc = function (e) { if (e.key === 'Escape') shut(); }, shut = function () { v.remove(); document.removeEventListener('keydown', esc, true); };
+    v.onclick = shut; document.addEventListener('keydown', esc, true); document.body.append(v);
+  }
+  function pickPic(done) {
+    var T = window.TW, W = T && T.W;
+    if (!(W && W.pic)) { say('ปิดแล้วเปิดโปรแกรมใหม่หนึ่งรอบก่อน ถึงจะใส่รูปได้'); return; }
+    var inp = el('input'); inp.type = 'file'; inp.accept = 'image/png,image/gif,image/webp,image/jpeg';
+    inp.onchange = function () {
+      var f = inp.files && inp.files[0]; if (!f) return;
+      if (f.size > 8 * 1024 * 1024) { say('รูปใหญ่เกิน 8 MB ลองรูปที่เล็กกว่านี้'); return; }
+      f.arrayBuffer().then(function (b) { return W.pic.add('task', new Uint8Array(b)); }).then(function (r) {
+        if (!r || r.error) { say(r && r.error === 'size' ? 'รูปใหญ่เกิน 8 MB ลองรูปที่เล็กกว่านี้' : 'ใช้ไฟล์นี้ไม่ได้ เลือกรูป PNG GIF WebP หรือ JPG'); return; }
+        done(r.name);
+      }, function () { say('อ่านไฟล์รูปไม่ได้ ลองอีกครั้ง'); });
+    };
+    inp.click();
+  }
+  // the small marks beside a task: its link (opens in the browser) and its picture (opens large)
+  function pins(t) {
+    var out = [];
+    if (t.link) {
+      var a = el('button', 'xpin'); a.type = 'button'; a.title = t.link; a.setAttribute('aria-label', 'เปิดลิงก์: ' + t.link); a.innerHTML = SVG_LINK; a.append(el('span', null, hostOf(t.link)));
+      a.onclick = function (e) { e.stopPropagation(); window.open(t.link, '_blank'); }; out.push(a);
+    }
+    if (t.img) {
+      var b = el('button', 'xpin xthumb'); b.type = 'button'; b.title = 'ดูรูป'; b.setAttribute('aria-label', 'ดูรูปของ ' + t.text);
+      var i = el('img'); i.alt = ''; i.draggable = false; i.onerror = function () { b.remove(); }; i.src = picUrl(t.img); b.append(i);
+      b.onclick = function (e) { e.stopPropagation(); showPic(t.img); }; out.push(b);
+    }
+    return out;
+  }
+
   function subRow(t, s) {
     var li = el('li', 'xsub' + (s.done ? ' xdone' : ''));
     var c = el('button', 'check'); c.type = 'button'; c.innerHTML = SVG_CHECK; c.dataset.k = 'xc' + s.id;
@@ -122,6 +166,20 @@
            chip('ก่อน 1 วัน', rem === 1440, remind(1440)), chip('ไม่เตือน', rem < 0, remind(-1))]));
     }
 
+    var lin = el('input', 'xin xurl'); lin.type = 'text'; lin.maxLength = 500; lin.autocomplete = 'off'; lin.spellcheck = false; lin.placeholder = 'วางลิงก์ แล้วกด Enter';
+    lin.value = t.link || ''; lin.setAttribute('aria-label', 'ลิงก์ของ ' + t.text); lin.dataset.k = 'xl' + t.id;
+    lin.onchange = function () {
+      var v = cleanLink(lin.value);
+      if (v === null) { say('ลิงก์นี้ใช้ไม่ได้ ลองวางลิงก์ที่ขึ้นต้นด้วย https://'); return; }
+      if (v) t.link = v; else delete t.link; commit(t);
+    };
+    lin.onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); lin.blur(); } };
+    d.append(line('ลิงก์', [lin, t.link ? chip('เปิดลิงก์', false, function () { window.open(t.link, '_blank'); }) : null, t.link ? chip('ล้าง', false, function () { delete t.link; commit(t); }) : null]));
+    if (window.TW && window.TW.W && window.TW.W.pic) d.append(line('รูปภาพ', [
+      chip(t.img ? 'เปลี่ยนรูป…' : 'ใส่รูป…', false, function () { pickPic(function (n) { t.img = n; commit(t); }); }),
+      t.img ? chip('ดูรูป', false, function () { showPic(t.img); }) : null,
+      t.img ? chip('ล้าง', false, function () { delete t.img; commit(t); }) : null]));
+
     var subs = subsOf(t), ul = el('ul', 'xsubs'); ul.setAttribute('aria-label', 'งานย่อยของ ' + t.text);
     subs.forEach(function (s) { ul.append(subRow(t, s)); });
     var f = el('form', 'xsadd'), inp = el('input', 'xin'); inp.type = 'text'; inp.maxLength = 200; inp.autocomplete = 'off';
@@ -142,7 +200,7 @@
     var pri = priOf(t), subs = subsOf(t), now = Date.now(), late = !t.done && t.due > 0 && t.due < now;
     if (pri) li.classList.add('xp' + pri);
     var more = el('button', 'xmore'); more.type = 'button'; more.innerHTML = SVG_DOTS; more.dataset.k = 'xm' + t.id;
-    more.title = 'กำหนดส่ง ความสำคัญ งานย่อย';
+    more.title = 'กำหนดส่ง ความสำคัญ ลิงก์ รูป งานย่อย';
     more.setAttribute('aria-label', 'รายละเอียดของ ' + t.text); more.setAttribute('aria-expanded', openId === t.id ? 'true' : 'false');
     more.onclick = function () { openId = openId === t.id ? null : t.id; var T = window.TW; if (T) T.render(true); };
     li.insertBefore(more, li.lastChild);
@@ -153,10 +211,11 @@
       var n = subs.filter(function (s) { return s.done; }).length;
       meta.append(el('span', 'xtag' + (n === subs.length ? ' xfull' : ''), 'งานย่อย ' + n + '/' + subs.length));
     }
+    pins(t).forEach(function (n) { meta.append(n); });
     if (meta.childNodes.length) li.append(meta);
     if (openId === t.id) { li.classList.add('xopen'); li.append(drawer(t)); }
   }
-  window.TWX = { row: row, sort: sort, dueLabel: dueLabel, remindAt: remindAt };
+  window.TWX = { row: row, sort: sort, dueLabel: dueLabel, remindAt: remindAt, pins: pins, pickPic: pickPic, cleanLink: cleanLink };
 
   var LONG_DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
   var LONG_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="th">
+<meta charset="utf-8">
+<title>Mascot</title>
+<link rel="stylesheet" href="fonts/kanit.css">
+<style>
+/* The mascot beside the widget (computer). It leans out from the widget's edge, says one line, and goes back in.
+   The window is see-through and clicks pass through it. */
+html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+body{font-family:"Kanit",system-ui,sans-serif;-webkit-font-smoothing:antialiased;user-select:none}
+.clip{position:absolute;right:0;bottom:4px;width:112px;height:92px;overflow:hidden}
+.body{position:absolute;right:6px;bottom:0;width:84px;height:78px;transform:translateX(104px) rotate(0deg);transform-origin:100% 100%;transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
+.up .body{transform:translateX(0) rotate(-7deg)}
+.body svg,.body img{display:block;width:100%;height:100%;transform-origin:50% 100%}
+.body img{object-fit:contain;object-position:50% 100%}
+.up .body svg,.up .body img{animation:wob 1.3s ease-in-out infinite alternate}
+@keyframes wob{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
+.eye{transform-box:fill-box;transform-origin:center}
+.up .eye{animation:blink 3.2s infinite}
+@keyframes blink{0%,91%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+.pic .clip{width:122px;height:100px}
+.pic .body{width:104px;height:92px}
+.bub{position:absolute;right:26px;bottom:98px;isolation:isolate;max-width:206px;padding:5px 11px 6px;color:#000;font-weight:600;font-size:13px;line-height:1.25;opacity:0;transform:scale(.5) translate(24px,16px);transform-origin:100% 100%;transition:opacity .2s,transform .4s cubic-bezier(.34,1.56,.64,1)}
+.pic .bub{bottom:106px}
+.bub::before{content:"";position:absolute;inset:0;z-index:-1;background:#fff;transform:skewX(-10deg);box-shadow:4px 4px 0 #000}
+.bub::after{content:"";position:absolute;right:26px;bottom:-11px;border:6px solid transparent;border-top-color:#fff}
+.up .bub{opacity:1;transform:none;transition-delay:.25s}
+/* no room on the left: the same picture mirrored at the widget's right side */
+.flip{transform:scaleX(-1)}
+.flip .bub span{display:inline-block;transform:scaleX(-1)}
+.low .body,.low .bub{transition:none}
+.low .body svg,.low .body img,.low .eye{animation:none!important}
+</style>
+<div id="all">
+  <div class="bub"><span id="t"></span></div>
+  <div class="clip"><div class="body" id="b"><svg viewBox="0 0 84 78"><path d="M12 8H56L74 26V78H12Z" fill="#fff" stroke="#000" stroke-width="4" stroke-linejoin="round"/><path d="M56 8V26H74Z" fill="#e60022" stroke="#000" stroke-width="3" stroke-linejoin="round"/><path d="M19 17l3 3 6-7" fill="none" stroke="#e60022" stroke-width="3" stroke-linecap="square"/><rect class="eye" x="27" y="24" width="7" height="12" rx="3.5"/><rect class="eye" x="47" y="24" width="7" height="12" rx="3.5"/><circle cx="21" cy="40" r="4" fill="#ff3347" opacity=".85"/><circle cx="60" cy="40" r="4" fill="#ff3347" opacity=".85"/><path d="M34 38q6.5 8 13 0z" fill="#000"/></svg></div></div>
+</div>
+<script>
+'use strict';
+var all = document.getElementById('all'), body = document.getElementById('b'), svg = body.innerHTML, shown = '';
+all.style.cssText = 'position:absolute;inset:0';
+function say(text, img, flip, low) {
+  if (img !== shown) { shown = img; if (img) { body.innerHTML = ''; var i = new Image(); i.alt = ''; i.onerror = function () { shown = ''; body.innerHTML = svg; all.classList.remove('pic'); }; i.src = img; body.append(i); } else body.innerHTML = svg; }
+  all.classList.toggle('pic', !!shown); all.classList.toggle('flip', !!flip); all.classList.toggle('low', !!low);
+  document.getElementById('t').textContent = text;
+  requestAnimationFrame(function () { requestAnimationFrame(function () { all.classList.add('up'); }); });
+}
+function down() { all.classList.remove('up'); }
+</script>
+</html>

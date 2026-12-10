@@ -413,12 +413,12 @@
   function bVol(v){curVol=v;if(mode==='yt'){if(ytLoaded)ytVolSend(v)}else{audio.volume=v}}
   function bTime(){
     if(mode!=='yt')return audio.currentTime||0;
-    if(!ytLive())return pendSpot&&pendSpot.id===ytId?pendSpot.t:0;
+    if(!ytLive())return pendSpot&&pendSpot.id===ytId&&pendSpot.user?pendSpot.t:0;
     var t=ytS.t+(ytS.paused?0:(Date.now()-ytS.at)/1000);
     return ytS.d?Math.min(t,ytS.d):t;
   }
   function bDur(){if(mode==='yt')return ytLive()?ytS.d:(pendSpot&&pendSpot.id===ytId?pendSpot.d:0);return isFinite(audio.duration)?audio.duration:0}
-  function bSeek(t){if(mode==='yt'){if(ytLive()){ytCmd('seek',t);ytS.t=t;ytS.at=Date.now()}else if(pendSpot&&pendSpot.id===ytId){pendSpot.t=t}}else{try{audio.currentTime=t}catch(e){}}}
+  function bSeek(t){if(mode==='yt'){if(ytLive()){ytCmd('seek',t);ytS.t=t;ytS.at=Date.now()}else if(pendSpot&&pendSpot.id===ytId){pendSpot.t=t;pendSpot.user=true}}else{try{audio.currentTime=t}catch(e){}}}
 
   function cancelFade(){clearTimeout(fadeT);fadeT=0}
   function fade(to,ms,done){
@@ -538,9 +538,13 @@
   function ytOpen(){
     ytLoaded=ytId;ytS=null;ytSeen=false;ytDone=false;ytOdd=0;curVol=goal();ytCmdAt=Date.now();
     $('songSub').textContent='กำลังโหลดจาก YouTube…';
-    var from=spotFor(ytId),idNow=ytId;
-    W.yt.load(ytId,goal(),from);W.yt.cmd('loop',!hasNext());ytArm();
-    if(from>0)toast('ฟังต่อจาก '+fmt(from),function(){if(ytId!==idNow)return;spotDrop(idNow);if(ytLive()&&ytS.has){bSeek(0)}else{W.yt.load(idNow,goal(),0)}},'เริ่มใหม่',7000);
+    // a song starts from its beginning; where it stopped last time is offered in a toast (a spot the person set on the bar is taken as it is)
+    var picked=!!(pendSpot&&pendSpot.id===ytId&&pendSpot.user),from=spotFor(ytId),idNow=ytId;
+    W.yt.load(ytId,goal(),picked?from:0);W.yt.cmd('loop',!hasNext());ytArm();
+    if(from>0&&!picked){
+      spotHold=Date.now()+12000;
+      toast('ฟังต่อจาก '+fmt(from)+'?',function(){if(ytId!==idNow)return;spotHold=0;if(ytLive()&&ytS.has){bSeek(from)}else{W.yt.load(idNow,goal(),from)}},'ฟังต่อ',12000);
+    }
   }
   function onYT(s){
     if(mode!=='yt'||!ytLoaded||ytLoaded!==ytId||!s)return;
@@ -678,10 +682,11 @@
   var queue=null,musicT=0,noClick=false,hist=[],tabScroll=0,showNow=false;
   /* ----- where the listening stopped. The song that was on when the program closed opens at the same second,
      and anything ten minutes or longer (a mix, a podcast) remembers its own spot whenever it is played again. ----- */
-  var spots=(prefs.spots&&typeof prefs.spots==='object')?prefs.spots:{},bootSpot=(prefs.resume&&typeof prefs.resume==='object')?prefs.resume:null,pendSpot=null,spotAt=0;
+  var spots=(prefs.spots&&typeof prefs.spots==='object')?prefs.spots:{},bootSpot=(prefs.resume&&typeof prefs.resume==='object')?prefs.resume:null,pendSpot=null,spotAt=0,spotHold=0;
   function spotSave(force){
     if(mode!=='yt'||!ytLive()||!ytS.has||ytS.ad)return;
-    var n=Date.now();if(!force&&n-spotAt<10000)return;spotAt=n;
+    var n=Date.now();if(!force&&n<spotHold)return;   // the old spot is still on offer: keep it until the person answers or the toast goes
+    if(!force&&n-spotAt<10000)return;spotAt=n;
     var t=Math.floor(bTime()),d=Math.floor(bDur()),k='yt:'+ytId;if(!(d>0))return;
     var keep=t>5&&t<d-8;
     setPref('resume',{key:k,t:keep?t:0,d:d,at:n});
@@ -700,7 +705,7 @@
     var sp=(r&&r.key===k&&r.t>5)?r:spots[k];
     if(!sp||!(sp.t>5)||(sp.d&&sp.t>=sp.d-8))return;
     pendSpot={id:id,t:sp.t,d:sp.d||0};showSeek();
-    $('songSub').textContent='ฟังต่อจาก '+fmt(sp.t)+(sp.d?' / '+fmt(sp.d):'')+' · กดเล่น';
+    $('songSub').textContent='ครั้งก่อนฟังถึง '+fmt(sp.t)+(sp.d?' / '+fmt(sp.d):'')+' · กดเล่น';
   }
   var listsJson=JSON.stringify(music.lists);
   function saveMusic(){
@@ -1124,9 +1129,19 @@
     if(pool.length&&Math.random()<.4)return pool[Math.floor(Math.random()*pool.length)];
     return cheerPick();
   }
-  function mascotHide(){clearTimeout(masHideT);if(masEl)masEl.classList.remove('up');if(handsEl)handsEl.classList.remove('up')}
+  // computer: the mascot leans out at the widget's left side, in a small window of its own (the big screen keeps it on the top bar)
+  var SIDE=!!(W&&W.mascotSide)&&!ANDROID,sideUp=false;
+  rootEl.classList.toggle('mside',SIDE);
+  function sideNow(){return SIDE&&!rootEl.classList.contains('xbig')}
+  function mascotHide(){clearTimeout(masHideT);if(masEl)masEl.classList.remove('up');if(handsEl)handsEl.classList.remove('up');if(sideUp){sideUp=false;W.mascotSide(null)}}
   function mascotSay(text){
     if(!mascotOn()||document.hidden)return;
+    if(sideNow()){
+      if(rootEl.classList.contains('xlock')||rootEl.classList.contains('xtonly'))return;
+      text=text||cheerLine();sideUp=true;
+      W.mascotSide({text:window.TWI&&TWI.en&&TWI.t?TWI.t(text):text,img:mascotImg(),low:rootEl.classList.contains('lowram')});
+      clearTimeout(masHideT);masHideT=setTimeout(function(){sideUp=false},5200);return;
+    }
     var wall=mini?$('deck'):document.querySelector('.top');if(!wall)return;
     var top=Math.round(wall.getBoundingClientRect().top-$('shell').getBoundingClientRect().top);
     masEl.style.top=(top-(rootEl.classList.contains('mpic')?74:46))+'px';handsEl.style.top=(top-9)+'px';
@@ -1163,6 +1178,23 @@
     };
     inp.click();
   }
+  // the person's own picture behind the big screen, drawn faint (the file is kept by the program, like the mascot's)
+  function wallSkin(){var n=typeof prefs.bigBg==='string'&&prefs.bigBg?prefs.bigBg:null;rootEl.classList.toggle('xwall',!!n);rootEl.style.setProperty('--wall',n?'url("/user/pic/'+encodeURIComponent(n)+'")':'none')}
+  function pickWall(){
+    if(!(W&&W.pic)){toast('ปิดแล้วเปิดโปรแกรมใหม่หนึ่งรอบก่อน ถึงจะใส่รูปได้',null,null,6000);return}
+    var inp=el('input');inp.type='file';inp.accept='image/png,image/gif,image/webp,image/jpeg';
+    inp.onchange=function(){
+      var f=inp.files&&inp.files[0];if(!f)return;
+      if(f.size>8*1024*1024){toast('รูปใหญ่เกิน 8 MB ลองรูปที่เล็กกว่านี้');return}
+      f.arrayBuffer().then(function(b){return W.pic.add('bg',new Uint8Array(b))}).then(function(r){
+        if(!r||r.error){toast(r&&r.error==='size'?'รูปใหญ่เกิน 8 MB ลองรูปที่เล็กกว่านี้':'ใช้ไฟล์นี้ไม่ได้ เลือกรูป PNG GIF WebP หรือ JPG');return}
+        prefs.bigBg=r.name;wallSkin();renderSettings();toast('ใส่พื้นหลังจอใหญ่แล้ว');
+      },function(){toast('อ่านไฟล์รูปไม่ได้ ลองอีกครั้ง')});
+    };
+    inp.click();
+  }
+  function clearWall(){if(!prefs.bigBg)return;if(W&&W.pic)W.pic.drop(prefs.bigBg);delete prefs.bigBg;wallSkin();renderSettings()}
+  wallSkin();
   function resetMascot(){if(!mascotImg())return;if(W&&W.mascot)W.mascot.clear();delete prefs.mascotImg;mascotSkin();renderSettings();mascotSay('กลับมาแล้ว!')}
   mascotSkin();applyLow();
   masEl.querySelector('.mbody').onclick=function(){mascotSay()};
@@ -1189,7 +1221,8 @@
       setRow('แถวเพลงที่แสดง',[5,8,12].map(function(n){return chip(String(n),rowsN===n,pick('songRows',n,applyRows))}))
     ];
     if(!ANDROID){
-      rows.splice(2,0,setRow('รูปมาสคอต',[chip('ตัวเดิม',!mascotImg(),resetMascot),chip(mascotImg()?'เปลี่ยนรูป…':'ใส่รูปเอง (PNG / GIF)…',!!mascotImg(),pickMascot)]));
+      rows.splice(2,0,setRow('รูปมาสคอต',[chip('ตัวเดิม',!mascotImg(),resetMascot),chip(mascotImg()?'เปลี่ยนรูป…':'ใส่รูปเอง (PNG / GIF)…',!!mascotImg(),pickMascot)]),
+        setRow('พื้นหลังจอใหญ่',[chip('ไม่มี',!prefs.bigBg,clearWall),chip(prefs.bigBg?'เปลี่ยนรูป…':'ใส่รูป…',!!prefs.bigBg,pickWall)]));
       rows.push(
         setRow('ภาษา / Language',[chip('ไทย',prefs.lang!=='en',function(){setLang('th')}),chip('English',prefs.lang==='en',function(){setLang('en')})]),
         setRow('โหมด Low RAM',[chip('ปิด',prefs.lowRam!==true,pick('lowRam',false,applyLow)),chip('เปิด',prefs.lowRam===true,pick('lowRam',true,function(){applyLow();toast('Low RAM เปิดแล้ว: ไม่มีอนิเมชัน ไม่มีวิดีโอใน Locked In · ปิดแล้วเปิดโปรแกรมใหม่เพื่อให้เบาสุด',null,null,7000)}))]),

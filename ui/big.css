@@ -51,8 +51,9 @@ html.xbig #xbig{position:fixed;left:400px;top:0;right:0;bottom:0;display:flex;fl
 .bg-bar{display:block;height:6px;background:rgba(255,255,255,.18);transform:skewX(-30deg);overflow:hidden}
 .bg-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--red),var(--w));transition:width .7s var(--ease)}
 
-.bg-stage{position:relative;flex:1;min-height:0;overflow:hidden;cursor:grab;background:radial-gradient(circle,rgba(255,255,255,.07) 1.2px,transparent 1.4px) 0 0/22px 22px}
+.bg-stage{position:relative;flex:1;min-height:0;overflow:hidden;cursor:default;background:radial-gradient(circle,rgba(255,255,255,.07) 1.2px,transparent 1.4px) 0 0/22px 22px}
 .bg-stage.pan{cursor:grabbing}
+.bg-stage.moving{user-select:none;cursor:grabbing}
 .bg-stage.text{cursor:auto;background:none}
 .bg-canvas{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 .bg-hint{position:absolute;right:14px;bottom:10px;font-size:11.5px;color:var(--dim);pointer-events:none}
@@ -164,3 +165,15 @@ html.xbig #xbig{position:fixed;left:400px;top:0;right:0;bottom:0;display:flex;fl
 .bg-tab[aria-selected="true"]::after{transform:skewX(-30deg) scaleX(1)}
 .bg-next button:active,.bg-btn:active,.bg-tab:active,.bg-mode:active{transform:scale(.92)}
 .mp-st circle{transition:r .2s var(--back),fill .3s}
+
+/* ----- dragging a Work (with its group) or a Project card to a place of the person's own ----- */
+.fb-work{cursor:grab;user-select:none;touch-action:none}
+.fb-head{user-select:none;touch-action:none}
+.fb-own{z-index:3}
+.fb-moving{z-index:6;pointer-events:none;cursor:grabbing;filter:drop-shadow(0 14px 18px rgba(0,0,0,.6))}
+.fb-task .xpin{margin-top:1px}
+.fb-task .xpin.xthumb{width:34px;height:22px}
+
+/* ----- the person's own picture behind the big screen, kept faint so the work stays readable ----- */
+html.xbig #xbig{isolation:isolate}
+html.xbig.xwall #xbig::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--wall) center/cover no-repeat;opacity:.17;pointer-events:none}
