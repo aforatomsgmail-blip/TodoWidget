@@ -174,6 +174,9 @@
   }
   stage.addEventListener('wheel', (e) => {
     if (!cam[view]) return;
+    // a long list inside a card scrolls with the wheel; at its end (or with Ctrl) the wheel zooms as before
+    const box = !e.ctrlKey && e.target.closest && e.target.closest('.fb-list');
+    if (box && box.scrollHeight > box.clientHeight + 1 && (e.deltaY < 0 ? box.scrollTop > 0 : box.scrollTop + box.clientHeight < box.scrollHeight - 1)) return;
     e.preventDefault();
     const r = stage.getBoundingClientRect();
     if (e.ctrlKey || !e.shiftKey) zoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top); else { cam[view].x -= e.deltaY; place(); }
@@ -224,7 +227,7 @@
     if (n && d === n) c.classList.add('ok');
     const h = el('div', 'fb-head'), name = el('b', null, p.name), prog = el('span', 'fb-prog'), fill = el('i');
     h.append(name, el('i', null, d + '/' + n)); fill.style.width = (n ? d / n * 100 : 0) + '%'; prog.append(fill); c.append(h, prog);
-    o.ts.forEach((t) => c.append(taskRow(t)));
+    const list = el('div', 'fb-list'); o.ts.forEach((t) => list.append(taskRow(t))); c.append(list);
     if (p.id) {
       name.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ · ลากหัวการ์ดเพื่อย้ายที่ หรือวางบน Work อื่นเพื่อย้ายโปรเจกต์';
       name.ondblclick = () => edit(name, p.name, (v) => { p.name = v; });

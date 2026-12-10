@@ -177,3 +177,8 @@ html.xbig #xbig{position:fixed;left:400px;top:0;right:0;bottom:0;display:flex;fl
 /* ----- the person's own picture behind the big screen, kept faint so the work stays readable ----- */
 html.xbig #xbig{isolation:isolate}
 html.xbig.xwall #xbig::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--wall) center/cover no-repeat;opacity:.17;pointer-events:none}
+
+/* ----- long lists scroll inside their own box ----- */
+.fb-list{max-height:430px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.45) transparent}
+.np-side{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.45) transparent;padding-right:4px}
+html.xbig .setpanel{flex:0 1 auto;min-height:140px;max-height:none}

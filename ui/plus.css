@@ -312,3 +312,9 @@ html.xlockt .scroll{max-height:250px}
 html.mside:not(.xbig) .stage{height:0!important}
 html.mside:not(.xbig) .mas,html.mside:not(.xbig) .mhands{display:none!important}
 html.widget.mside:not(.xbig) .bd{top:8px}
+
+/* ----- the settings and clock panels scroll when they are taller than the room for them (computer).
+   The panel paints its own background (a ::before layer would scroll away with the rows). ----- */
+html:not(.android) .setpanel{max-height:min(420px,calc(var(--maxh) - 230px));overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.45) transparent;
+  background:linear-gradient(90deg,var(--w) 3px,var(--strip) 3px);clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%)}
+html:not(.android) .setpanel::before{display:none}
