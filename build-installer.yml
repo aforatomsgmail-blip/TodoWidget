@@ -1,0 +1,31 @@
+# To switch this on, move this file to .github/workflows/build.yml (GitHub only runs workflows kept in that folder).
+# Every push to main builds the Windows installer and publishes it as the newest release.
+# The download page links to releases/latest/download/TodoWidget-Setup.exe, so it always gets this file.
+name: Build installer
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Build the installer
+        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" "dist/TodoWidget-Setup.exe" \
+            --title "TodoWidget build ${{ github.run_number }}" \
+            --notes "Windows 10 / 11 (64-bit). Download TodoWidget-Setup.exe and run it. If Windows shows a blue box, choose More info, then Run anyway." \
+            --latest

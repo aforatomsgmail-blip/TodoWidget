@@ -1,0 +1,59 @@
+/* Group projects (group.js). Group work is drawn with the list's own rows and headers; this file adds the
+   two list buttons, the GROUP panel, the "give work" box and the attachment chips. Theme inks only. */
+.wbtns .gp-btn{position:relative;font-size:11.5px;letter-spacing:.03em}
+.wbtns .gp-btn[aria-pressed="true"]{background:var(--w);color:var(--k)}
+.wbtns .gp-btn[data-n]::after{content:attr(data-n);position:absolute;right:-5px;top:-6px;min-width:14px;padding:0 3px;background:var(--hot);color:var(--w);font:600 10px/14px var(--body);font-style:normal;text-align:center}
+html.mini #groupbox,html.xlock #groupbox,html.mini #gmode,html.xlock #gmode{display:none!important}
+
+/* the two buttons above the list: personal work, group work */
+.gp-mode{flex:none;display:flex;gap:10px;margin:2px 14px 0 6px}
+.gp-mode[hidden]{display:none}
+.gp-mtab{position:relative;isolation:isolate;flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:30px;padding:0 12px;font-family:var(--display);font-style:italic;font-weight:900;font-size:14px;color:var(--w);transition:color .15s}
+.gp-mtab::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--strip);transform:skewX(-10deg);box-shadow:inset 0 -2px 0 rgba(255,255,255,.3);transition:background .15s}
+.gp-mtab:hover::before{background:var(--red)}
+.gp-mtab[aria-pressed="true"]{color:var(--k)}
+.gp-mtab[aria-pressed="true"]::before{background:var(--w);box-shadow:none}
+.gp-mtab b{min-width:16px;padding:0 4px;background:var(--hot);color:var(--w);font:600 11px/16px var(--body);font-style:normal;text-align:center}
+html:not(.xgroup) #gboard{display:none}
+html.xgroup #board,html.xgroup #empty,html.xgroup #newProj,html.xgroup .xbar,html.xgroup #foot{display:none!important}
+
+/* group work inside the list */
+#gboard .wname{cursor:default}
+.whead .gp-role{background:var(--k);color:var(--w)}
+.phead .gp-dot{margin:0 1px 0 2px}
+.gp-item .text{cursor:pointer}
+.gp-item .check:disabled{opacity:.3;cursor:default}
+.gp-item .check:disabled:hover{transform:skewX(-10deg)}
+.gp-item.done .check:disabled{opacity:.6}
+.gp-new{display:flex;flex-direction:column;gap:7px;margin:0 0 0 8px;padding:8px 8px 9px 10px;background:rgba(9,9,9,.5);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+.gp-new:focus-within{box-shadow:inset 0 0 0 2px var(--w)}
+
+/* shared pieces */
+.gp{gap:8px}
+.gp-tabs,.gp-line{display:flex;align-items:center;gap:6px 7px;flex-wrap:wrap;margin:0}
+.gp-body{display:flex;flex-direction:column;gap:8px;max-height:min(420px,calc(var(--maxh) - 250px));min-height:60px;overflow-y:auto;overflow-x:hidden;padding:2px 8px 4px 0;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.45) transparent}
+.gp-form,.gp-attach{display:flex;flex-direction:column;gap:7px;margin:0}
+.gp .setin,.gp-new .setin{min-width:0}
+.setin.gp-grow{flex:1 1 150px;width:auto}
+.gp-note{display:block;width:100%;min-height:42px;resize:vertical;font:inherit;font-size:13px;line-height:1.4}
+.gp .setin::placeholder,.gp-new .setin::placeholder{color:rgba(255,255,255,.5)}
+.gp-lab{font-size:12px;color:var(--dim)}
+.gp-role{flex:none;padding:0 8px 1px;background:rgba(255,255,255,.17);font-size:11.5px;font-weight:600;transform:skewX(-10deg)}
+.gp-role.head{background:var(--red)}
+.whead .gp-role.head{background:var(--k)}
+.gp-text{margin:0;font-size:13px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.gp-own{opacity:.75}
+.gp-files{display:flex;flex-wrap:wrap;gap:6px}
+.gp-file{display:flex;align-items:center;gap:7px;max-width:100%;padding:3px 9px 3px 3px;background:rgba(0,0,0,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);color:var(--w);text-align:left;transition:background .15s}
+.gp-file:hover{background:var(--w);color:var(--k)}
+.gp-file img{flex:none;width:34px;height:26px;object-fit:cover;display:block}
+.gp-file:not(:has(img)){padding-left:9px}
+.gp-file b{min-width:0;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;font-size:12.5px}
+.gp-file.link b{text-decoration:underline;text-underline-offset:3px}
+.gp-file i{flex:none;font-style:normal;font-size:11px;opacity:.65}
+.gp-x{flex:none;font-size:11px;opacity:.7}
+.gp-mem{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:3px 0 3px 2px}
+.gp-mem b{flex:1;min-width:0;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp-dot{flex:none;width:9px;height:9px;background:rgba(255,255,255,.3);transform:rotate(45deg)}
+.gp-dot.on{background:var(--ok)}
+.gp-dot.all{background:var(--w);opacity:.55}

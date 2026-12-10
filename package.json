@@ -1,0 +1,35 @@
+{
+  "name": "todo-widget",
+  "productName": "TodoWidget",
+  "version": "1.2.0",
+  "description": "To-do widget with projects, a music player and group work",
+  "main": "main.js",
+  "author": "Aforatoms",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.aforatoms.todowidget",
+    "productName": "TodoWidget",
+    "files": ["main.js", "preload.js", "group.js", "icon.ico", "icon.png", "ui/**/*"],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "TodoWidget-Setup.exe",
+      "shortcutName": "TodoWidget",
+      "createDesktopShortcut": true,
+      "runAfterFinish": true
+    }
+  }
+}
