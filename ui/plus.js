@@ -305,6 +305,22 @@
     }
     bar.append(part('foldMusic', 'เพลง', '#deck,#linkForm,#plist'), part('foldTasks', 'งาน', '#gmode,.xbar,.scroll,#foot'));
     deck.parentNode.insertBefore(bar, deck);
+    // The shrink button on the top bar asks which part to keep: music only (the small player), or tasks only
+    // (the widget without the music part). Pressed again while it shows tasks only, it brings the music back.
+    var mini = T.$('miniBtn'), musicOnly = mini && mini.onclick;
+    if (!mini || !musicOnly) return;
+    function tasksOnly(on) {
+      T.setPref('foldMusic', !!on); root.classList.toggle('xfoldMusic', !!on); markMini();
+      var chip = bar.firstChild; if (chip) { chip.classList.toggle('on', !on); chip.setAttribute('aria-pressed', on ? 'false' : 'true'); }
+      if (!on) Array.prototype.forEach.call(document.querySelectorAll('#deck,#linkForm,#plist'), function (n, i) { T.tween(n, [{ opacity: 0, transform: 'translateY(-12px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: i * 45, easing: T.BACK, fill: 'backwards' }); });
+    }
+    function markMini() { var on = T.prefs.foldMusic === true; mini.setAttribute('aria-pressed', on ? 'true' : 'false'); mini.title = on ? 'กางเพลงกลับมา' : 'ย่อ: เลือกเหลือแค่เพลง หรือเหลือแค่งาน'; mini.setAttribute('aria-label', mini.title); }
+    mini.onclick = function () {
+      if (T.prefs.foldMusic === true) { tasksOnly(false); return; }
+      var r = mini.getBoundingClientRect();
+      T.music.menu(r.left - 60, r.bottom + 6, [{ head: 'ย่อวิดเจ็ต' }, { label: 'เหลือแค่เพลง', run: function () { musicOnly.call(mini); } }, { label: 'เหลือแค่งาน', run: function () { tasksOnly(true); } }]);
+    };
+    markMini();
   }
 
   // Song search (computer): type a song name in the link box and press Enter. The program reads YouTube's

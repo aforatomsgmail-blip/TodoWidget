@@ -273,10 +273,11 @@ html.lowram *,html.lowram *::before,html.lowram *::after{animation:none!importan
 html.lowram .xvid{display:none!important}
 
 /* ----- fold buttons under the top bar: เพลง and งาน each hide or show their part (computer) ----- */
-.xfold{flex:none;display:flex;gap:6px;padding:0 14px 0 8px}
-html.android .xfold,html.mini .xfold,html.xlock .xfold{display:none}
-html.xfoldMusic #deck,html.xfoldMusic #linkForm,html.xfoldMusic #plist,html.xfoldMusic #xfind{display:none!important}
-html.xfoldTasks #gmode,html.xfoldTasks .xbar,html.xfoldTasks .scroll,html.xfoldTasks #foot,html.xfoldTasks #search{display:none!important}
+/* (the two buttons show on the big screen; on the widget the shrink button on the top bar gives the same choice) */
+.xfold{flex:none;display:none;gap:6px;padding:0 14px 0 8px}
+html.xbig .xfold{display:flex}
+html.xfoldMusic:not(.xlock):not(.mini) #deck,html.xfoldMusic:not(.xlock):not(.mini) #linkForm,html.xfoldMusic:not(.xlock):not(.mini) #plist,html.xfoldMusic:not(.xlock):not(.mini) #xfind{display:none!important}
+html.xbig.xfoldTasks #gmode,html.xbig.xfoldTasks .xbar,html.xbig.xfoldTasks .scroll,html.xbig.xfoldTasks #foot,html.xbig.xfoldTasks #search{display:none!important}
 /* Locked In: the strip can be dragged by its body; it opens at the bottom-right corner every time */
 html.xlock .deck{app-region:drag;-webkit-app-region:drag;cursor:grab}
 html.xlock .deck button,html.xlock .deck input{app-region:no-drag;-webkit-app-region:no-drag}

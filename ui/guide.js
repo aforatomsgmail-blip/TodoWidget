@@ -2,7 +2,7 @@
 // One card per subject, a few plain lines each: what to press, in the words on the buttons.
 window.TW_GUIDE = {
   th: [
-    ['เริ่มต้น', ['ลากแถบดำด้านบนเพื่อย้ายวิดเจ็ต', 'ปุ่มบนแถบ: ค้นหา ตั้งค่า อยู่บนสุด จอใหญ่ Locked In ย่อ และปิด', 'ปุ่ม เพลง และ งาน ใต้แถบบน: ย่อหรือกางแต่ละส่วน', 'ปิดแล้วเปิดใหม่ได้จากไอคอนบนหน้าจอ งานและเพลงอยู่ครบ']],
+    ['เริ่มต้น', ['ลากแถบดำด้านบนเพื่อย้ายวิดเจ็ต', 'ปุ่มบนแถบ: ค้นหา ตั้งค่า อยู่บนสุด จอใหญ่ Locked In ย่อ และปิด', 'ปุ่มย่อ (ลูกศรหนีบ): เลือกเหลือแค่เพลง หรือเหลือแค่งาน', 'ปิดแล้วเปิดใหม่ได้จากไอคอนบนหน้าจอ งานและเพลงอยู่ครบ']],
     ['งานส่วนตัว', ['กด + Work ใหม่ แล้วกด + โปรเจกต์ใหม่', 'พิมพ์งานในช่อง + เพิ่มงาน แล้วกด Enter', 'งานเสร็จ กดกล่องหน้างาน · คลิกข้อความเพื่อแก้', 'จุดสามจุดท้ายงาน: วันกำหนด ความสำคัญ งานย่อย']],
     ['เพลง', ['พิมพ์ชื่อเพลงในช่องใต้เครื่องเล่น แล้วกด Enter', 'กด Play เพื่อฟังเลย หรือ + Playlist เพื่อเก็บ', 'ปิดโปรแกรมแล้วเปิดใหม่ กดเล่นจะต่อจากวินาทีเดิม', 'คลิปยาว 10 นาทีขึ้นไป จำจุดที่ฟังค้างไว้เอง']],
     ['Locked In', ['กดปุ่มแม่กุญแจ วิดเจ็ตเหลือแถบเพลงที่มุมขวาล่าง', 'ปุ่มรูปกล้องบนแถบ: ซ่อนหรือแสดงวิดีโอของเพลง', 'ลากแถบไปวางตรงไหนก็ได้ เปิดครั้งหน้ากลับมาที่มุมขวาล่าง', 'ปุ่มลูกศรสองทาง: กลับเป็นวิดเจ็ตเต็ม']],
@@ -12,7 +12,7 @@ window.TW_GUIDE = {
     ['คีย์ลัด', ['Space: เล่นหรือหยุดเพลง', 'Ctrl+F: ค้นหางาน', 'คลิกขวาที่เพลงหรือแท็บ: ดูคำสั่งทั้งหมด', 'ล้อเมาส์บนเครื่องเล่น: ปรับเสียง']]
   ],
   en: [
-    ['Getting started', ['Drag the black bar at the top to move the widget', 'Buttons on the bar: search, settings, always on top, big screen, Locked In, shrink and close', 'The Music and Tasks buttons under the bar fold or show each part', 'Close it and open it again from the desktop icon. Your tasks and music stay']],
+    ['Getting started', ['Drag the black bar at the top to move the widget', 'Buttons on the bar: search, settings, always on top, big screen, Locked In, shrink and close', 'The shrink button (two arrows pinching): keep music only, or tasks only', 'Close it and open it again from the desktop icon. Your tasks and music stay']],
     ['My tasks', ['Press + New Work, then + New project', 'Type a task in the + Add a task box and press Enter', 'Finished? Press the box in front of the task · click the words to edit', 'The three dots on a task: due date, priority, sub-tasks']],
     ['Music', ['Type a song name in the box under the player and press Enter', 'Press Play to listen now, or + Playlist to keep it', 'Close the program and open it again: play continues from the same second', 'Clips of 10 minutes or more remember where you stopped']],
     ['Locked In', ['Press the padlock. The widget becomes a small player strip at the bottom-right', 'The camera button on the strip hides or shows the song video', 'Drag the strip anywhere. Next time it opens at the bottom-right again', 'The two-arrow button brings the full widget back']],
