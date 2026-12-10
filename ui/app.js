@@ -1,12 +1,15 @@
 (async function(){
   var EASE='cubic-bezier(.2,.9,.2,1)',BACK='cubic-bezier(.34,1.56,.64,1)';
-  var RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
+  // RM: no decorative motion. True when Windows asks for reduced motion, or when the person turns on Low RAM mode (set below, once the settings are read).
+  var RM0=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches),RM=RM0;
   var $=function(id){return document.getElementById(id)};
   function ls(k){try{return localStorage.getItem(k)}catch(e){return null}}
   function lset(k,v){try{localStorage.setItem(k,v)}catch(e){}}
   function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
   function uid(p){return p+Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
   function tween(node,frames,opts){if(RM||!node||!node.animate)return null;try{return node.animate(frames,opts)}catch(e){return null}}
+  // after a list is redrawn its rows are new elements: hover styles land at once instead of sweeping in again
+  function snap(n){if(!n)return;n.classList.add('xsnap');clearTimeout(n._snapT);n._snapT=setTimeout(function(){n.classList.remove('xsnap')},140)}
   function all(root,sel){return Array.prototype.slice.call(root.querySelectorAll(sel))}
   var SVG_CHECK='<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.4l3 3 6-7"/></svg>';
   var SVG_X='<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg>';
@@ -19,6 +22,8 @@
   if(!S||typeof S!=='object')S={};
   items=Array.isArray(S.items)?S.items:[];
   var prefs=S.prefs&&typeof S.prefs==='object'?S.prefs:{};
+  if(prefs.lowRam===true){RM=true;document.documentElement.classList.add('lowram')}
+  if(window.TWI)TWI.start(prefs.lang);
   var ANDROID=!!(W&&W.android),OVERLAY=!!(W&&W.overlay);
   if(ANDROID){
     document.documentElement.classList.add('android');
@@ -306,7 +311,7 @@
       if(searching&&!wHit&&!inner.length)return;
       secs.push(workSection(w,ps,inner,searching));
     });
-    board.replaceChildren.apply(board,secs);
+    board.replaceChildren.apply(board,secs);snap(board);
     flashId=null;
     if(key){var f=board.querySelector('[data-k="'+(window.CSS&&CSS.escape?CSS.escape(key):key)+'"]');if(f)f.focus({preventScroll:true})}
     if(before){
@@ -408,12 +413,12 @@
   function bVol(v){curVol=v;if(mode==='yt'){if(ytLoaded)ytVolSend(v)}else{audio.volume=v}}
   function bTime(){
     if(mode!=='yt')return audio.currentTime||0;
-    if(!ytLive())return 0;
+    if(!ytLive())return pendSpot&&pendSpot.id===ytId?pendSpot.t:0;
     var t=ytS.t+(ytS.paused?0:(Date.now()-ytS.at)/1000);
     return ytS.d?Math.min(t,ytS.d):t;
   }
-  function bDur(){if(mode==='yt')return ytLive()?ytS.d:0;return isFinite(audio.duration)?audio.duration:0}
-  function bSeek(t){if(mode==='yt'){if(ytLive()){ytCmd('seek',t);ytS.t=t;ytS.at=Date.now()}}else{try{audio.currentTime=t}catch(e){}}}
+  function bDur(){if(mode==='yt')return ytLive()?ytS.d:(pendSpot&&pendSpot.id===ytId?pendSpot.d:0);return isFinite(audio.duration)?audio.duration:0}
+  function bSeek(t){if(mode==='yt'){if(ytLive()){ytCmd('seek',t);ytS.t=t;ytS.at=Date.now()}else if(pendSpot&&pendSpot.id===ytId){pendSpot.t=t}}else{try{audio.currentTime=t}catch(e){}}}
 
   function cancelFade(){clearTimeout(fadeT);fadeT=0}
   function fade(to,ms,done){
@@ -442,15 +447,21 @@
   deck.addEventListener('pointermove',function(ev){var r=deck.getBoundingClientRect();deck.style.setProperty('--mx',(ev.clientX-r.left)+'px');deck.style.setProperty('--my',(ev.clientY-r.top)+'px')});
   curVol=goal();audio.volume=curVol;showVol();
 
-  var ang=0,vel=0,spinTarget=0,spinRaf=0,lastT=0;
+  // The record turns as one animation that the compositor runs by itself; script only eases its speed up or down for a moment.
+  var spinA=null,spinRate=0,spinGoal=0,spinRaf=0,lastT=0;
   function spinLoop(now){
     var dt=Math.min(.05,(now-lastT)/1000);lastT=now;
-    vel+=(spinTarget-vel)*(1-Math.exp(-dt*2.4));ang=(ang+vel*dt)%360;
-    disc.style.transform='rotate('+ang.toFixed(2)+'deg)';
-    if(spinTarget===0&&Math.abs(vel)<1){vel=0;spinRaf=0;return}
+    spinRate+=(spinGoal-spinRate)*(1-Math.exp(-dt*2.4));
+    if(Math.abs(spinGoal-spinRate)<.03)spinRate=spinGoal;
+    if(spinRate<=0){spinA.pause()}else{spinA.updatePlaybackRate(spinRate);if(spinA.playState!=='running')spinA.play()}
+    if(spinRate===spinGoal){spinRaf=0;return}
     spinRaf=requestAnimationFrame(spinLoop);
   }
-  function spin(on){spinTarget=on&&!RM?160:0;if(!spinRaf&&(spinTarget||vel)){lastT=performance.now();spinRaf=requestAnimationFrame(spinLoop)}}
+  function spin(on){
+    spinGoal=on&&!RM?1:0;
+    if(!spinA){if(!spinGoal||!disc.animate)return;spinA=disc.animate([{transform:'rotate(0deg)'},{transform:'rotate(360deg)'}],{duration:2250,iterations:Infinity});spinA.pause()}
+    if(!spinRaf){lastT=performance.now();spinRaf=requestAnimationFrame(spinLoop)}
+  }
   // phone: tell the app what is playing, for the lock screen and the notification
   var npQ=false;
   function np(){
@@ -461,7 +472,7 @@
     });
   }
   function ui(on){
-    if(wantPlay===on)return;wantPlay=on;np();
+    if(wantPlay===on)return;wantPlay=on;np();if(!on)spotSave(true);
     deck.classList.toggle('playing',on);spin(on);
     $('playIcon').setAttribute('d',on?'M3 2h8v10H3z':'M3 1.5l9 5.5-9 5.5z');
     $('playBtn').setAttribute('aria-label',on?'หยุดเพลง':'เล่นเพลง');
@@ -499,7 +510,7 @@
     tween($('song'),[{opacity:0,transform:'translateX(16px)'},{opacity:1,transform:'none'}],{duration:420,easing:BACK});
   }
   function switchTo(m){
-    cancelFade();stopping=false;hold=false;clearTimeout(ytWait);
+    spotSave(true);cancelFade();stopping=false;hold=false;clearTimeout(ytWait);
     if(m==='yt'){audio.pause()}
     else if(ytLoaded){W.yt.cmd('stop');ytLoaded=null;ytS=null}
     mode=m;trackArtist='';curVol=goal();
@@ -527,14 +538,18 @@
   function ytOpen(){
     ytLoaded=ytId;ytS=null;ytSeen=false;ytDone=false;ytOdd=0;curVol=goal();ytCmdAt=Date.now();
     $('songSub').textContent='กำลังโหลดจาก YouTube…';
-    W.yt.load(ytId,goal());W.yt.cmd('loop',!hasNext());ytArm();
+    var from=spotFor(ytId),idNow=ytId;
+    W.yt.load(ytId,goal(),from);W.yt.cmd('loop',!hasNext());ytArm();
+    if(from>0)toast('ฟังต่อจาก '+fmt(from),function(){if(ytId!==idNow)return;spotDrop(idNow);if(ytLive()&&ytS.has){bSeek(0)}else{W.yt.load(idNow,goal(),0)}},'เริ่มใหม่',7000);
   }
   function onYT(s){
     if(mode!=='yt'||!ytLoaded||ytLoaded!==ytId||!s)return;
     if(s.fail){if(s.id===ytId)ytFail('เปิด YouTube ไม่ได้ เช็กอินเทอร์เน็ตแล้วกดเล่นอีกครั้ง');return}
+    // the page was closed while the song sat paused, and is opening again at the same second
+    if(s.reload){if(s.id===ytId){ytSeen=false;ytDone=false;ytOdd=0;ytCmdAt=Date.now();$('songSub').textContent='กำลังโหลดจาก YouTube…';ytArm()}return}
     if(s.id&&s.id!==ytId&&!s.ad)return;
     s.at=Date.now();ytS=s;
-    if(s.ended&&!s.ad){if(!ytDone){ytDone=true;onEnded()}return}
+    if(s.ended&&!s.ad){if(!ytDone){ytDone=true;spotDrop(ytId);onEnded()}return}
     if(s.err&&s.paused&&!s.ad){if(!hold)ytFail('YouTube เล่นคลิปนี้ไม่ได้: '+s.err);return}
     if(s.title&&s.id===ytId&&!s.ad){
       if($('song').textContent!==s.title){$('song').textContent=s.title;np()}
@@ -550,7 +565,7 @@
     }else if(ytSeen){
       if(!wantPlay){ytOdd=0}else if(settled&&++ytOdd>=3){ytOdd=0;ui(false);W.yt.cmd('pause')}
     }
-    showSeek();sub();
+    showSeek();sub();if(!s.paused&&!s.ad)spotSave(false);
   }
   if(W&&W.yt)W.yt.onState(onYT);
   function playYT(id,autoplay,meta){
@@ -661,6 +676,32 @@
   music.shuffle=!!music.shuffle;
   var viewId=music.view===FAV||music.lists.some(function(l){return l.id===music.view})?music.view:music.lists[0].id;
   var queue=null,musicT=0,noClick=false,hist=[],tabScroll=0,showNow=false;
+  /* ----- where the listening stopped. The song that was on when the program closed opens at the same second,
+     and anything ten minutes or longer (a mix, a podcast) remembers its own spot whenever it is played again. ----- */
+  var spots=(prefs.spots&&typeof prefs.spots==='object')?prefs.spots:{},bootSpot=(prefs.resume&&typeof prefs.resume==='object')?prefs.resume:null,pendSpot=null,spotAt=0;
+  function spotSave(force){
+    if(mode!=='yt'||!ytLive()||!ytS.has||ytS.ad)return;
+    var n=Date.now();if(!force&&n-spotAt<10000)return;spotAt=n;
+    var t=Math.floor(bTime()),d=Math.floor(bDur()),k='yt:'+ytId;if(!(d>0))return;
+    var keep=t>5&&t<d-8;
+    setPref('resume',{key:k,t:keep?t:0,d:d,at:n});
+    if(d<600)return;
+    if(keep){spots[k]={t:t,d:d,at:n};var ks=Object.keys(spots);if(ks.length>40){ks.sort(function(x,y){return spots[x].at-spots[y].at});delete spots[ks[0]]}}
+    else if(spots[k]){delete spots[k]}else{return}
+    setPref('spots',spots);
+  }
+  function spotDrop(id){var k='yt:'+id;if(pendSpot&&pendSpot.id===id)pendSpot=null;if(prefs.resume&&prefs.resume.key===k)setPref('resume',{key:k,t:0,d:0,at:Date.now()});if(spots[k]){delete spots[k];setPref('spots',spots)}}
+  function spotFor(id){
+    var k='yt:'+id,sp=pendSpot&&pendSpot.id===id?pendSpot:spots[k];pendSpot=null;
+    return sp&&sp.t>5&&(!sp.d||sp.t<sp.d-8)?Math.floor(sp.t):0;
+  }
+  function bootResume(id){
+    var k='yt:'+id,r=bootSpot;bootSpot=null;
+    var sp=(r&&r.key===k&&r.t>5)?r:spots[k];
+    if(!sp||!(sp.t>5)||(sp.d&&sp.t>=sp.d-8))return;
+    pendSpot={id:id,t:sp.t,d:sp.d||0};showSeek();
+    $('songSub').textContent='ฟังต่อจาก '+fmt(sp.t)+(sp.d?' / '+fmt(sp.d):'')+' · กดเล่น';
+  }
   var listsJson=JSON.stringify(music.lists);
   function saveMusic(){
     music.view=viewId;
@@ -962,7 +1003,7 @@
     if(query){locked=true;list=l.songs.filter(function(s){return ((s.title||'')+' '+(s.artist||'')).toLowerCase().indexOf(query)>=0})}
     hint.hidden=list.length>0;
     hint.textContent=locked&&l.songs.length?('ไม่พบเพลงที่ตรงกับ “'+rawQ+'” ในเพลย์ลิสต์นี้'):(l.virtual?'ยังไม่มีเพลงที่ชอบ กดดาวที่เพลงเพื่อเก็บไว้ที่นี่':'ยังไม่มีเพลง วางลิงก์เพลงหรือลิงก์เพลย์ลิสต์ของ YouTube ด้านบน แล้วกด Enter');
-    ul.replaceChildren.apply(ul,list.map(function(s){return songRow(l,s,l.songs.indexOf(s),key,locked)}));
+    ul.replaceChildren.apply(ul,list.map(function(s){return songRow(l,s,l.songs.indexOf(s),key,locked)}));snap(ul);
     ul.scrollTop=top;
     if(showNow){showNow=false;var nowRow=ul.querySelector('.srow.now');if(nowRow)nowRow.scrollIntoView({block:'nearest'})}
     syncLoop();
@@ -974,9 +1015,9 @@
   renderTabs();renderSongs();
   (function(){
     var n=music.now,s=n?findSong(getList(n.list),n.song):null;
-    if(s){queue={list:n.list,song:n.song,key:songKey(s)};if(s.kind==='yt'){playYT(s.ytId,false,s)}syncLoop();renderSongs();return}
+    if(s){queue={list:n.list,song:n.song,key:songKey(s)};if(s.kind==='yt'){playYT(s.ytId,false,s);bootResume(s.ytId)}syncLoop();renderSongs();return}
     var last=prefs.last;
-    if(last&&typeof last.url==='string'&&!music.lists.some(function(l){return l.songs.length})){var id=parseYT(last.url);if(id)playYT(id,false,last)}
+    if(last&&typeof last.url==='string'&&!music.lists.some(function(l){return l.songs.length})){var id=parseYT(last.url);if(id){playYT(id,false,last);bootResume(id)}}
   })();
 
   /* ---------- compact mode: only the music (CD deck, link bar, playlist) ---------- */
@@ -1074,6 +1115,7 @@
   }
   function mascotOn(){return prefs.mascot!==false}
   function cheerLine(){
+    if(window.TWI&&TWI.en)return TWI.cheer();
     var ts=items.filter(isT),left=ts.filter(function(t){return !t.done}).length,pool=[];
     if(ts.length&&!left)pool.push('เคลียร์ครบทุกงานแล้ว สุดยอด!');
     if(left)pool.push('เหลืออีก '+left+' งาน ทีละอันนะ');
@@ -1087,7 +1129,7 @@
     if(!mascotOn()||document.hidden)return;
     var wall=mini?$('deck'):document.querySelector('.top');if(!wall)return;
     var top=Math.round(wall.getBoundingClientRect().top-$('shell').getBoundingClientRect().top);
-    masEl.style.top=(top-46)+'px';handsEl.style.top=(top-9)+'px';
+    masEl.style.top=(top-(rootEl.classList.contains('mpic')?74:46))+'px';handsEl.style.top=(top-9)+'px';
     bubEl.textContent=text||cheerLine();
     masEl.classList.add('up');handsEl.classList.add('up');
     clearTimeout(masHideT);masHideT=setTimeout(mascotHide,5200);
@@ -1098,6 +1140,31 @@
     var every=[20,60,300].indexOf(prefs.mascotEvery)>=0?prefs.mascotEvery:20;
     masT=setInterval(function(){mascotSay()},every*1000);
   }
+  // the person's own picture (PNG, GIF, WebP, JPG) in place of the drawn mascot; the file itself lives in the program's data folder
+  function mascotImg(){return typeof prefs.mascotImg==='string'&&prefs.mascotImg?prefs.mascotImg:null}
+  function mascotSkin(){
+    var body=masEl.querySelector('.mbody'),img=body.querySelector('img.mimg'),name=mascotImg();
+    rootEl.classList.toggle('mpic',!!name);
+    if(!name){if(img)img.remove();return}
+    if(!img){img=new Image();img.className='mimg';img.alt='';img.draggable=false;img.onerror=function(){rootEl.classList.remove('mpic')};body.append(img)}
+    img.src='/user/mascot?v='+encodeURIComponent(name);
+  }
+  function pickMascot(){
+    if(!(W&&W.mascot)){toast('ปิดแล้วเปิดโปรแกรมใหม่หนึ่งรอบก่อน ถึงจะเปลี่ยนรูปมาสคอตได้',null,null,6000);return}
+    var inp=el('input');inp.type='file';inp.accept='image/png,image/gif,image/webp,image/jpeg,image/apng';
+    inp.onchange=function(){
+      var f=inp.files&&inp.files[0];if(!f)return;
+      if(f.size>8*1024*1024){toast('รูปใหญ่เกิน 8 MB ลองรูปที่เล็กกว่านี้');return}
+      f.arrayBuffer().then(function(b){return W.mascot.set(new Uint8Array(b))}).then(function(r){
+        if(!r||r.error){toast(r&&r.error==='size'?'รูปใหญ่เกิน 8 MB ลองรูปที่เล็กกว่านี้':'ใช้ไฟล์นี้ไม่ได้ เลือกรูป PNG GIF WebP หรือ JPG');return}
+        prefs.mascotImg=r.name;if(prefs.mascot===false)setPref('mascot',true);
+        mascotSkin();mascotTimer();renderSettings();mascotSay('หน้าใหม่มาแล้ว สู้ๆ นะ');
+      },function(){toast('อ่านไฟล์รูปไม่ได้ ลองอีกครั้ง')});
+    };
+    inp.click();
+  }
+  function resetMascot(){if(!mascotImg())return;if(W&&W.mascot)W.mascot.clear();delete prefs.mascotImg;mascotSkin();renderSettings();mascotSay('กลับมาแล้ว!')}
+  mascotSkin();applyLow();
   masEl.querySelector('.mbody').onclick=function(){mascotSay()};
   window.addEventListener('tw-cheer',function(){mascotSay()});
   mascotTimer();
@@ -1108,6 +1175,7 @@
     var z=prefs.zoom||1,area=(S.area||(window.screen&&screen.availHeight)||860);
     rootEl.style.setProperty('--maxh',Math.max(320,Math.floor(area/z)-(ANDROID?150:40))+'px');
   }
+  function applyLow(){var on=prefs.lowRam===true;RM=RM0||on;rootEl.classList.toggle('lowram',on)}
   function applyRows(){rootEl.style.setProperty('--rows',[5,8,12].indexOf(prefs.songRows)>=0?prefs.songRows:5)}
   function syncMedia(){if(W&&W.media)W.media(prefs.mediaKeys!==false&&!!mode)}
   function chip(label,on,run){var b=el('button','chip'+(on?' on':''),label);b.type='button';b.setAttribute('aria-pressed',on?'true':'false');b.onclick=run;return b}
@@ -1121,7 +1189,10 @@
       setRow('แถวเพลงที่แสดง',[5,8,12].map(function(n){return chip(String(n),rowsN===n,pick('songRows',n,applyRows))}))
     ];
     if(!ANDROID){
+      rows.splice(2,0,setRow('รูปมาสคอต',[chip('ตัวเดิม',!mascotImg(),resetMascot),chip(mascotImg()?'เปลี่ยนรูป…':'ใส่รูปเอง (PNG / GIF)…',!!mascotImg(),pickMascot)]));
       rows.push(
+        setRow('ภาษา / Language',[chip('ไทย',prefs.lang!=='en',function(){setLang('th')}),chip('English',prefs.lang==='en',function(){setLang('en')})]),
+        setRow('โหมด Low RAM',[chip('ปิด',prefs.lowRam!==true,pick('lowRam',false,applyLow)),chip('เปิด',prefs.lowRam===true,pick('lowRam',true,function(){applyLow();toast('Low RAM เปิดแล้ว: ไม่มีอนิเมชัน ไม่มีวิดีโอใน Locked In · ปิดแล้วเปิดโปรแกรมใหม่เพื่อให้เบาสุด',null,null,7000)}))]),
         setRow('ขนาดวิดเจ็ต',[[.85,'เล็ก'],[1,'ปกติ'],[1.15,'ใหญ่']].map(function(o){return chip(o[1],z===o[0],pick('zoom',o[0],function(){if(W&&W.zoom)W.zoom(o[0]);applyMaxH();if(typeof fit==='function'){lastH=0;setTimeout(fit,80)}}))})),
         setRow('ปุ่มมีเดียบนคีย์บอร์ด',[chip('ใช้คุมวิดเจ็ต',mk,pick('mediaKeys',true,syncMedia)),chip('ไม่ใช้',!mk,pick('mediaKeys',false,syncMedia))]),
         setRow('เปิดพร้อม Windows',[chip('เปิด',autoStart,function(){setAuto(true)}),chip('ปิด',!autoStart,function(){setAuto(false)})]),
@@ -1137,6 +1208,7 @@
         tell.textContent='ในแอปมือถือ ใส่ที่อยู่ '+((syncInfo.ips&&syncInfo.ips.length)?syncInfo.ips.map(function(ip){return ip+':'+syncInfo.port}).join(' หรือ '):'(ไม่พบ Wi-Fi)')+' และรหัส '+syncInfo.code+' ถ้า Windows ถามเรื่องไฟร์วอลล์ให้กดอนุญาต';
         rows.push(tell);
       }
+      if(W&&W.update)rows.push(setRow('เวอร์ชัน'+(appVer?' '+appVer:''),[chip('วิธีใช้',false,function(){if(window.TW&&TW.openGuide){closeSettings();TW.openGuide()}else{window.open('https://aforatomsgmail-blip.github.io/mywork/todowidget/guide/')}}),chip('เช็กอัปเดต',false,checkUpdate)]));
     }else{
       var addr=el('input','setin');addr.type='text';addr.inputMode='decimal';addr.placeholder='เช่น 192.168.1.5:47822';addr.value=prefs.syncAddr||'';addr.setAttribute('aria-label','ที่อยู่ของคอม');
       addr.onchange=function(){setPref('syncAddr',addr.value.trim())};
@@ -1154,6 +1226,25 @@
     }
     var note=el('p','setnote','มาสคอตมีคำให้กำลังใจ '+CHEER_TOTAL.toLocaleString('en-US')+' แบบ · '+(ANDROID?'กดค้างที่เพลงหรือแท็บเพื่อดูคำสั่ง · ลากเลขหน้าเพลงเพื่อจัดคิว':'คีย์ลัด: Space เล่น/หยุด · Ctrl+F ค้นหา · คลิกขวาที่เพลงหรือแท็บเพื่อดูคำสั่ง'));
     $('settings').replaceChildren.apply($('settings'),rows.concat([note]));
+  }
+  // language: the page is drawn again from the start in the other language (the song stops and keeps its spot)
+  function setLang(l){
+    if((prefs.lang==='en'?'en':'th')===l)return;
+    spotSave(true);setPref('lang',l);
+    if(W&&W.yt&&mode==='yt')W.yt.cmd('stop');
+    if(saveT){clearTimeout(saveT);flushItems()}
+    setTimeout(function(){location.reload()},200);
+  }
+  // updates arrive by themselves; this says so, and offers the restart that switches to the new copy
+  var appVer='';
+  function updReady(v){toast('อัปเดต '+v+' พร้อมแล้ว',function(){spotSave(true);if(saveT){clearTimeout(saveT);flushItems()}W.update.restart()},'รีสตาร์ต',30000)}
+  function checkUpdate(){
+    toast('กำลังเช็กอัปเดต…',null,null,15000);
+    W.update.check().then(function(u){if(u&&u.ready){updReady(u.ready)}else{toast(u?'เป็นเวอร์ชันล่าสุดแล้ว ('+u.version+')':'เช็กอัปเดตไม่ได้ ลองใหม่อีกครั้ง')}},function(){toast('เช็กอัปเดตไม่ได้ ลองใหม่อีกครั้ง')});
+  }
+  if(W&&W.update&&!ANDROID){
+    W.update.onReady(function(u){if(u&&u.version)updReady(u.version)});
+    W.update.state().then(function(u){if(!u)return;appVer=u.version||'';if(u.ready)updReady(u.ready)},function(){});
   }
   var syncInfo={on:false,ips:[],port:47822,code:''};
   function setSync(on){
@@ -1264,15 +1355,16 @@
   if(W&&!ANDROID){
     $('pinBtn').onclick=function(){pin=!pin;this.setAttribute('aria-pressed',pin?'true':'false');W.pin(pin)};
     $('minBtn').onclick=function(){W.minimize()};
-    $('closeBtn').onclick=function(){if(saveT){clearTimeout(saveT);flushItems()}W.close()};
+    $('closeBtn').onclick=function(){spotSave(true);if(saveT){clearTimeout(saveT);flushItems()}W.close()};
   }else{
     $('pinBtn').hidden=$('minBtn').hidden=true;$('closeBtn').hidden=!OVERLAY;
     if(ANDROID)$('closeBtn').onclick=function(){if(saveT){clearTimeout(saveT);flushItems()}W.close()};
   }
   var lastH=0,fitT=0;
-  var fit=function(){if(!W||(ANDROID&&!OVERLAY))return;var h=Math.ceil(shellEl.getBoundingClientRect().height)+2;if(Math.abs(h-lastH)<2)return;lastH=h;W.size(h)};
+  var fit=function(){if(!W||(ANDROID&&!OVERLAY)||rootEl.classList.contains('xbig'))return;var h=Math.ceil(shellEl.getBoundingClientRect().height)+2;if(Math.abs(h-lastH)<2)return;var up=h>lastH;lastH=h;if(up&&W.grow&&!ANDROID){W.grow(h)}else{W.size(h)}};
   if(W){
-    if(window.ResizeObserver){new ResizeObserver(function(){clearTimeout(fitT);fitT=setTimeout(fit,40)}).observe(shellEl)}
+    // taller: at once, so nothing is cut off while it appears; shorter: a moment later, once things have settled
+    if(window.ResizeObserver){new ResizeObserver(function(){clearTimeout(fitT);if(Math.ceil(shellEl.getBoundingClientRect().height)+2>lastH+1){fit()}else{fitT=setTimeout(fit,40)}}).observe(shellEl)}
     fit();
   }
   if(ANDROID){
@@ -1296,7 +1388,7 @@
 
   /* ---------- handles for the add-on scripts ---------- */
   window.TW={$:$,el:el,W:W,prefs:prefs,ANDROID:ANDROID,OVERLAY:OVERLAY,BACK:BACK,tween:tween,toast:toast,hideToast:hideToast,setPref:setPref,mascotSay:mascotSay,chip:chip,setRow:setRow,
-    closeSettings:closeSettings,items:function(){return items},isT:isT,save:save,render:render,uid:uid,
+    closeSettings:closeSettings,snap:snap,isP:isP,isW:isW,refit:function(){lastH=0;fit()},items:function(){return items},isT:isT,save:save,render:render,uid:uid,
     music:{lists:function(){return music.lists.map(function(l){return {id:l.id,name:l.name}})},menu:openMenu,
       play:function(v){queue={list:null,song:null,key:'yt:'+v.id};playYT(v.id,true,{title:v.title,artist:v.author});syncLoop();renderSongs()},
       add:function(v,listId){

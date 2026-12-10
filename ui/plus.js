@@ -280,6 +280,12 @@
     }
     btn.onclick = function () { set(true); };
     out.onclick = function () { set(false); };
+    // the song's video, as a small picture sitting on the strip (the program places it); this button hides or shows it
+    var vid = el('button', 'mode xvid'), rep = T.$('repBtn'); vid.type = 'button';
+    vid.innerHTML = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 3.5h8v7h-8zM9.5 6l3-1.8v5.6l-3-1.8"/></svg>';
+    function vidShow() { var on = T.prefs.lockVideo !== false; vid.setAttribute('aria-pressed', on ? 'true' : 'false'); vid.title = on ? 'ซ่อนวิดีโอของเพลง' : 'แสดงวิดีโอของเพลง'; vid.setAttribute('aria-label', vid.title); }
+    vid.onclick = function () { T.setPref('lockVideo', T.prefs.lockVideo === false); vidShow(); };
+    if (rep) { rep.after(vid); vidShow(); }
     if (T.prefs.lockin === true) set(true, true);
   }
 

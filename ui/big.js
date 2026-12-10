@@ -1,0 +1,415 @@
+// The big screen (computer). The widget's column stays on the left; beside it is a workspace with three views of the
+// same list: ผังงาน (a Work, its projects as cards you can drag tasks between), แผนที่สาย (every project is a line, every
+// task a station, and a train waits at the next one) and Notepad (the whole list as plain text, edited and saved back).
+// Everything here reads and changes the same items as the list, then asks the list to redraw; a watcher on the list
+// redraws this side, so the two can never disagree.
+(function (init) {
+  if (window.TW) init(); else document.addEventListener('tw-ready', init);
+})(function () {
+  'use strict';
+  const T = window.TW, $ = T.$, el = T.el, W = T.W;
+  if (T.ANDROID || !W || !W.big || !T.isP || !$('miniBtn') || !$('board')) return;
+  const root = document.documentElement, NS = 'http://www.w3.org/2000/svg';
+  const LINES = ['#ff3347', '#ffc400', '#22e06b', '#49a1ff', '#a56bff', '#ff9a1f', '#19d3c5', '#ff6bd6'];
+  const CHECK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7"/></svg>';
+  const TEMPLATES = [
+    ['แผนสัปดาห์', [['จันทร์', []], ['อังคาร', []], ['พุธ', []], ['พฤหัส', []], ['ศุกร์', []]]],
+    ['โปรเจกต์เกม', [['ออกแบบ', ['เขียนไอเดียหลัก', 'ร่างระบบที่ต้องมี']], ['ทำระบบ', ['ระบบแรก', 'ทดสอบกับผู้เล่น']], ['ปล่อยเกม', ['ไล่เก็บบั๊ก', 'อัปขึ้นให้เล่น']]]],
+    ['งานลูกค้า', [['รับบรีฟ', ['คุยรายละเอียด', 'สรุปงานและราคา']], ['ลงมือทำ', ['ส่งร่างแรก', 'แก้ตามคอมเมนต์']], ['ส่งงาน', ['ส่งไฟล์', 'เก็บเงิน']]]]
+  ];
+  let on = false, view = ['flow', 'map', 'note', 'guide'].indexOf(T.prefs.bigView) >= 0 ? T.prefs.bigView : 'flow', side = T.prefs.bigSide === true;
+  const cam = { flow: { x: 28, y: 18, z: 1 }, map: { x: 28, y: 18, z: 1 } }, size = { w: 0, h: 0 };
+  let noteText = '', noteDirty = false, drag = null, trainAt = {}, pop = null, fitted = {};
+
+  /* ----- the list as a tree ----- */
+  const items = () => T.items();
+  const byNew = (a, b) => (a.created || 0) - (b.created || 0);
+  function tree(doneFirst) {
+    const all = items(), works = all.filter(T.isW).sort(byNew), projs = all.filter(T.isP).sort(byNew), tasks = all.filter(T.isT), ofP = {}, known = {};
+    projs.forEach((p) => { known[p.id] = 1; });
+    tasks.forEach((t) => { if (t.project && known[t.project]) (ofP[t.project] = ofP[t.project] || []).push(t); });
+    const order = (list) => {
+      const open = list.filter((t) => !t.done).sort(byNew), done = list.filter((t) => t.done).sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0));
+      return doneFirst ? done.concat(open) : open.concat(done);
+    };
+    const out = works.map((w) => ({ w: w, ps: projs.filter((p) => p.work === w.id).map((p) => ({ p: p, ts: order(ofP[p.id] || []) })) }));
+    const stray = projs.filter((p) => !works.some((w) => w.id === p.work)), loose = tasks.filter((t) => !t.project || !known[t.project]);
+    if (stray.length) out.push({ w: { id: null, name: 'อื่นๆ' }, ps: stray.map((p) => ({ p: p, ts: order(ofP[p.id] || []) })) });
+    if (loose.length) out.unshift({ w: { id: null, name: 'ทั่วไป' }, ps: [{ p: { id: null, name: 'ทั่วไป' }, ts: order(loose) }] });
+    return out;
+  }
+  function commit() { T.save(); T.render(true); }
+  function toggle(t) { t.done = !t.done; t.doneAt = t.done ? Date.now() : null; commit(); }
+  function addWork(name, projects) {
+    const now = Date.now(), all = items(), w = { id: T.uid('w'), type: 'work', name: name, created: now, collapsed: false };
+    all.push(w);
+    (projects || []).forEach((pr, i) => {
+      const p = { id: T.uid('p'), type: 'project', name: pr[0], created: now + 1 + i * 20, collapsed: false, work: w.id };
+      all.push(p);
+      pr[1].forEach((text, j) => { all.push({ id: T.uid('t'), text: text, done: false, created: now + 2 + i * 20 + j, doneAt: null, project: p.id }); });
+    });
+    commit();
+  }
+  // a name or a task's words, edited where they stand
+  function edit(node, value, save) {
+    const inp = el('input', 'fb-edit'); inp.type = 'text'; inp.value = value; inp.maxLength = 300;
+    let over = false;
+    const end = (keep) => { if (over) return; over = true; const v = inp.value.trim(); if (keep && v && v !== value) { save(v); commit(); } else { draw(); } };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') end(true); else if (e.key === 'Escape') end(false); e.stopPropagation(); };
+    inp.onblur = () => end(true);
+    inp.onpointerdown = (e) => e.stopPropagation();
+    node.replaceWith(inp); inp.focus(); inp.select();
+  }
+
+  /* ----- the frame: tabs, numbers, tools, stage ----- */
+  const pane = el('section'); pane.id = 'xbig'; pane.setAttribute('aria-label', 'จอใหญ่');
+  const head = el('div', 'bg-head'), tabs = el('div', 'bg-tabs'), tools = el('div', 'bg-tools'), sum = el('div', 'bg-sum'), stage = el('div', 'bg-stage');
+  tabs.setAttribute('role', 'tablist');
+  head.append(tabs, tools); pane.append(head, sum, stage); document.body.append(pane);
+  const btn = el('button'); btn.type = 'button'; btn.id = 'xbigBtn'; btn.title = 'จอใหญ่: ผังงาน แผนที่สาย Notepad'; btn.setAttribute('aria-label', 'จอใหญ่ ผังงาน แผนที่สาย และ Notepad'); btn.setAttribute('aria-pressed', 'false');
+  btn.innerHTML = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 2.5h11v9h-11zM5.5 2.5v9"/></svg>';
+  ($('xlockBtn') || $('miniBtn')).before(btn);
+  function tool(label, title, run, cls) { const b = el('button', 'bg-btn' + (cls ? ' ' + cls : '')); b.type = 'button'; b.innerHTML = label; b.title = title; b.setAttribute('aria-label', title); b.onclick = run; return b; }
+  function sep() { return el('span', 'bg-sep'); }
+  function drawHead() {
+    tabs.replaceChildren.apply(tabs, [['flow', 'ผังงาน'], ['map', 'แผนที่สาย'], ['note', 'Notepad'], ['guide', 'วิธีใช้']].map((v) => {
+      const b = el('button', 'bg-tab', v[1]); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', view === v[0] ? 'true' : 'false');
+      b.onclick = () => { if (view === v[0]) return; view = v[0]; T.setPref('bigView', view); closePop(); draw(); if (cam[view] && !fitted[view]) { fitted[view] = 1; fitAll(.6); } };
+      return b;
+    }));
+    const c = cam[view], list = [];
+    if (c) {
+      list.push(tool('−', 'ซูมออก', () => zoomBy(1 / 1.2)), tool(Math.round(c.z * 100) + '%', 'กลับเป็น 100%', () => { c.z = 1; place(); drawHead(); }), tool('+', 'ซูมเข้า', () => zoomBy(1.2)), tool('พอดีจอ', 'ย่อให้เห็นทั้งหมด', () => fitAll()));
+      if (view === 'flow') list.push(sep(), tool(side ? 'เรียงลงล่าง' : 'เรียงแผ่ข้าง', 'สลับการจัดเรียงการ์ด', () => { side = !side; T.setPref('bigSide', side); draw(); fitAll(.6); }));
+      list.push(sep());
+    }
+    const u = tool('↶', 'เลิกทำ (Ctrl+Z)', () => step(-1)), r = tool('↷', 'ทำซ้ำ (Ctrl+Y)', () => step(1));
+    u.disabled = hi <= 0; r.disabled = hi >= hist.length - 1;
+    list.push(u, r, sep(), tool('+ Work', 'Work ใหม่ หรือเริ่มจากแม่แบบ', openPop, 'red'), tool('ย่อกลับ', 'กลับเป็นวิดเจ็ตข้างจอ', () => set(false)));
+    tools.replaceChildren.apply(tools, list);
+  }
+  function closePop() { if (pop) { pop.remove(); pop = null; } }
+  function openPop() {
+    if (pop) { closePop(); return; }
+    pop = el('div', 'bg-pop');
+    const mk = (label, run) => { const b = el('button', null, label); b.type = 'button'; b.onclick = () => { closePop(); run(); }; return b; };
+    pop.append(mk('Work เปล่า', () => addWork('Work ' + (items().filter(T.isW).length + 1), [['Project 1', []]])), el('small', null, 'เริ่มจากแม่แบบ'));
+    const say = (s) => (window.TWI ? window.TWI.t(s) : s);
+    TEMPLATES.forEach((tp) => pop.append(mk(tp[0], () => addWork(say(tp[0]), tp[1].map((pr) => [say(pr[0]), pr[1].map(say)])))));
+    pane.append(pop);
+  }
+  function drawSum() {
+    const ts = items().filter(T.isT), done = ts.filter((t) => t.done).length, now = Date.now(), day = new Date(); day.setHours(0, 0, 0, 0);
+    const late = ts.filter((t) => !t.done && t.due > 0 && t.due < now).length, today = ts.filter((t) => t.done && t.doneAt >= day.getTime()).length;
+    const next = ts.filter((t) => !t.done).sort((a, b) => ((a.due > 0 ? a.due : Infinity) - (b.due > 0 ? b.due : Infinity)) || byNew(a, b))[0];
+    const pct = ts.length ? Math.round(done / ts.length * 100) : 0;
+    const tile = (n, label, cls) => { const d = el('div', 'bg-tile' + (cls ? ' ' + cls : '')); d.append(el('b', null, String(n)), el('span', null, label)); return d; };
+    const meter = el('div', 'bg-meter'), nx = el('div', 'bg-next'), bar = el('span', 'bg-bar'), fill = el('i');
+    nx.append(el('i', null, next ? 'ถัดไป' : 'ครบแล้ว'), el('span', null, next ? next.text : (ts.length ? 'เคลียร์ครบทุกงานแล้ว' : 'ยังไม่มีงาน เพิ่มได้จากปุ่ม + Work')));
+    if (next) { const ok = el('button'); ok.type = 'button'; ok.innerHTML = CHECK; ok.title = 'ติ๊กงานนี้ว่าเสร็จ'; ok.setAttribute('aria-label', 'ติ๊กว่าเสร็จ: ' + next.text); ok.onclick = () => toggle(next); nx.append(ok); }
+    fill.style.width = (sumPct || 0) + '%'; bar.append(fill); meter.append(nx, bar);
+    sum.replaceChildren(tile(pct + '%', 'เสร็จแล้ว ' + done + ' จาก ' + ts.length, pct === 100 && ts.length ? 'ok' : ''), tile(ts.length - done, 'งานที่เหลือ'), tile(today, 'เสร็จวันนี้'), tile(late, 'เลยกำหนด', late ? 'hot' : ''), meter);
+    requestAnimationFrame(() => { fill.style.width = pct + '%'; }); sumPct = pct;
+  }
+  let sumPct = 0;
+
+  /* ----- moving around the stage ----- */
+  function canvas() { return stage.querySelector('.bg-canvas'); }
+  function place() { const c = cam[view], cv = canvas(); if (c && cv) cv.style.transform = 'translate(' + Math.round(c.x) + 'px,' + Math.round(c.y) + 'px) scale(' + c.z + ')'; }
+  function zoomBy(f, px, py) {
+    const c = cam[view]; if (!c) return;
+    const r = stage.getBoundingClientRect(), x = px == null ? r.width / 2 : px, y = py == null ? r.height / 2 : py, z = Math.max(.25, Math.min(2, c.z * f));
+    c.x = x - (x - c.x) * (z / c.z); c.y = y - (y - c.y) * (z / c.z); c.z = z; place(); drawHead();
+  }
+  function fitAll(least) {
+    const c = cam[view]; if (!c || !size.w) return;
+    const r = stage.getBoundingClientRect(), z = Math.max(typeof least === 'number' ? least : .25, Math.min(1, (r.width - 56) / size.w, (r.height - 56) / size.h));
+    c.z = z; c.x = Math.max(28, (r.width - size.w * z) / 2); c.y = Math.max(18, (r.height - size.h * z) / 2); place(); drawHead();
+  }
+  stage.addEventListener('wheel', (e) => {
+    if (!cam[view]) return;
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    if (e.ctrlKey || !e.shiftKey) zoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top); else { cam[view].x -= e.deltaY; place(); }
+  }, { passive: false });
+  let panning = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (!cam[view] || e.button !== 0 || e.target.closest('.fb-card,.fb-work,.fb-add,.mp-st,button,input,textarea')) return;
+    panning = { x: e.clientX, y: e.clientY, cx: cam[view].x, cy: cam[view].y }; stage.classList.add('pan'); stage.setPointerCapture(e.pointerId); closePop();
+  });
+  stage.addEventListener('pointermove', (e) => { if (!panning) return; cam[view].x = panning.cx + e.clientX - panning.x; cam[view].y = panning.cy + e.clientY - panning.y; place(); });
+  const endPan = () => { panning = null; stage.classList.remove('pan'); };
+  stage.addEventListener('pointerup', endPan); stage.addEventListener('pointercancel', endPan);
+
+  /* ----- ผังงาน ----- */
+  function taskRow(t) {
+    const row = el('div', 'fb-task' + (t.done ? ' done' : '')), tick = el('button', 'fb-tick'), text = el('span', null, t.text);
+    tick.type = 'button'; tick.innerHTML = CHECK; tick.setAttribute('role', 'checkbox'); tick.setAttribute('aria-checked', t.done ? 'true' : 'false'); tick.setAttribute('aria-label', t.text);
+    tick.onclick = () => toggle(t);
+    text.title = 'ดับเบิลคลิกเพื่อแก้ · ลากไปวางที่โปรเจกต์อื่นได้';
+    text.ondblclick = () => edit(text, t.text, (v) => { t.text = v; });
+    row.append(tick, text);
+    if (!t.done && t.due > 0) { const d = new Date(t.due), tag = el('em', t.due < Date.now() ? 'late' : null, d.getDate() + '/' + (d.getMonth() + 1)); row.append(tag); }
+    row.draggable = true;
+    row.ondragstart = (e) => { drag = { t: t }; row.classList.add('fb-drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.text); e.stopPropagation(); };
+    row.ondragend = () => { drag = null; row.classList.remove('fb-drag'); };
+    return row;
+  }
+  function card(o) {
+    const p = o.p, c = el('div', 'fb-card'), n = o.ts.length, d = o.ts.filter((t) => t.done).length;
+    if (n && d === n) c.classList.add('ok');
+    const h = el('div', 'fb-head'), name = el('b', null, p.name), prog = el('span', 'fb-prog'), fill = el('i');
+    h.append(name, el('i', null, d + '/' + n)); fill.style.width = (n ? d / n * 100 : 0) + '%'; prog.append(fill); c.append(h, prog);
+    o.ts.forEach((t) => c.append(taskRow(t)));
+    if (p.id) {
+      name.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ · ลากหัวการ์ดไปวางที่ Work อื่นได้';
+      name.ondblclick = () => edit(name, p.name, (v) => { p.name = v; });
+      h.draggable = true;
+      h.ondragstart = (e) => { drag = { p: p }; c.classList.add('fb-drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.name); };
+      h.ondragend = () => { drag = null; c.classList.remove('fb-drag'); };
+      const inp = el('input', 'fb-new'); inp.type = 'text'; inp.maxLength = 300; inp.placeholder = '+ เพิ่มงาน แล้วกด Enter'; inp.setAttribute('aria-label', 'เพิ่มงานใน ' + p.name);
+      inp.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key !== 'Enter') return;
+        const v = inp.value.trim(); if (!v) return;
+        items().push({ id: T.uid('t'), text: v, done: false, created: Date.now(), doneAt: null, project: p.id }); refocus = p.id; commit();
+      };
+      inp.dataset.p = p.id; c.append(inp);
+    }
+    c.ondragover = (e) => { if (drag && drag.t && (drag.t.project || null) !== p.id) { e.preventDefault(); c.classList.add('over'); } };
+    c.ondragleave = () => c.classList.remove('over');
+    c.ondrop = (e) => { e.preventDefault(); c.classList.remove('over'); if (!drag || !drag.t) return; const t = drag.t; drag = null; if (p.id) t.project = p.id; else delete t.project; commit(); };
+    return c;
+  }
+  let refocus = null;
+  function drawFlow() {
+    const tr = tree(false), cv = el('div', 'bg-canvas'), wires = document.createElementNS(NS, 'svg'); wires.setAttribute('class', 'fb-wires');
+    cv.append(wires); stage.replaceChildren(cv); stage.classList.remove('text');
+    let y = 20, maxX = 0, path = '';
+    tr.forEach((g) => {
+      const w = g.w, wn = el('div', 'fb-work'), name = el('b', null, w.name), all = g.ps.reduce((a, o) => a + o.ts.length, 0), done = g.ps.reduce((a, o) => a + o.ts.filter((t) => t.done).length, 0);
+      wn.append(name, el('i', null, g.ps.length + ' โปรเจกต์ · ' + done + '/' + all + ' งาน')); cv.append(wn);
+      wn.style.left = '0px'; wn.style.top = y + 'px';
+      if (w.id) {
+        name.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ'; name.ondblclick = () => edit(name, w.name, (v) => { w.name = v; });
+        wn.ondragover = (e) => { if (drag && drag.p && drag.p.work !== w.id) { e.preventDefault(); wn.classList.add('over'); } };
+        wn.ondragleave = () => wn.classList.remove('over');
+        wn.ondrop = (e) => { e.preventDefault(); wn.classList.remove('over'); if (!drag || !drag.p) return; const p = drag.p; drag = null; p.work = w.id; commit(); };
+      }
+      const wh = wn.offsetHeight, cards = g.ps.map(card);
+      cards.forEach((c) => cv.append(c));
+      let bottom = y + wh;
+      if (side) {
+        // rows of four under the Work; one trunk runs down its left side and feeds a bus above each row
+        let rowY = y + wh + 30, tall = 0;
+        cards.forEach((c, i) => {
+          if (i && i % 4 === 0) { rowY += tall + 34; tall = 0; }
+          const x = 26 + (i % 4) * 312;
+          c.style.left = x + 'px'; c.style.top = rowY + 'px'; tall = Math.max(tall, c.offsetHeight);
+          path += 'M22 ' + (y + wh) + 'V' + (rowY - 18) + 'H' + (x + 14) + 'l12 12V' + rowY;
+          maxX = Math.max(maxX, x + 290);
+        });
+        bottom = rowY + tall;
+      } else {
+        // columns beside the Work, each filled to about one screen; a bus above the columns feeds the later ones
+        let x = 262, cy = y, col = 0;
+        const from = y + wh / 2;
+        cards.forEach((c) => {
+          const h = c.offsetHeight;
+          if (cy > y && cy + h - y > 700) { x += 312; cy = y; col++; }
+          c.style.left = x + 'px'; c.style.top = cy + 'px';
+          const ty = cy + 20;
+          if (!col) path += 'M204 ' + from + 'H228' + (Math.abs(ty - from) > 14 ? 'V' + (ty - 12 * Math.sign(ty - from)) + 'l12 ' + (12 * Math.sign(ty - from)) : 'L240 ' + ty) + 'H262';
+          else path += 'M204 ' + from + 'H228V' + (y - 14) + 'H' + (x - 24) + 'V' + (ty - 12) + 'l12 12H' + x;
+          bottom = Math.max(bottom, cy + h); cy += h + 16;
+        });
+        maxX = Math.max(maxX, cards.length ? x + 290 : 200);
+      }
+      if (w.id) {
+        const add = el('button', 'fb-add', '+ โปรเจกต์'); add.type = 'button'; add.style.left = '8px'; add.style.top = (y + wh + 8) + 'px';
+        add.onclick = () => { const p = { id: T.uid('p'), type: 'project', name: 'Project ' + (g.ps.length + 1), created: Date.now(), collapsed: false, work: w.id }; items().push(p); refocus = p.id; commit(); };
+        if (side) { add.style.left = '214px'; add.style.top = (y + 8) + 'px'; }
+        cv.append(add); if (!side) bottom = Math.max(bottom, y + wh + 34);
+      }
+      y = bottom + 46;
+    });
+    const p = document.createElementNS(NS, 'path'); p.setAttribute('d', path || 'M0 0'); wires.append(p);
+    size.w = Math.max(maxX, 200); size.h = Math.max(y - 46, 60);
+    if (!tr.length) stage.append(empty('ยังไม่มีงาน', 'กด + Work มุมขวาบน เพื่อเริ่ม Work แรก หรือเลือกจากแม่แบบ'));
+    stage.append(el('div', 'bg-hint', 'ลากพื้นหลังเพื่อเลื่อน · ล้อเมาส์เพื่อซูม · ลากงานไปวางที่การ์ดอื่น · ดับเบิลคลิกเพื่อแก้ชื่อ'));
+    place();
+    if (refocus) { const f = cv.querySelector('.fb-new[data-p="' + refocus + '"]'); refocus = null; if (f) f.focus({ preventScroll: true }); }
+  }
+  function empty(a, b) { const d = el('div', 'bg-empty'); d.append(el('b', null, a), el('span', null, b)); return d; }
+
+  /* ----- แผนที่สาย ----- */
+  function S(tag, attrs, text) { const n = document.createElementNS(NS, tag); Object.keys(attrs || {}).forEach((k) => n.setAttribute(k, attrs[k])); if (text != null) n.textContent = text; return n; }
+  function clip(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function drawMap() {
+    const tr = tree(true).map((g) => ({ w: g.w, ps: g.ps.filter((o) => o.ts.length) })).filter((g) => g.ps.length), cv = el('div', 'bg-canvas'), svg = S('svg', { class: 'mp' }), GAP = 62, ROW = 108;
+    cv.append(svg); stage.replaceChildren(cv); stage.classList.remove('text');
+    let y = 70, maxX = 300, li = 0; const seen = {};
+    tr.forEach((g) => {
+      const n = Math.max(g.ps.length, 1), top = y, hubY = top + (n - 1) * ROW / 2, X0 = 196 + n * 9 + 44;
+      const all = g.ps.reduce((a, o) => a + o.ts.length, 0), done = g.ps.reduce((a, o) => a + o.ts.filter((t) => t.done).length, 0);
+      g.ps.forEach((o, i) => {
+        const col = LINES[li++ % LINES.length], ly = top + i * ROW, ts = o.ts, k = ts.filter((t) => t.done).length, xt = 196 + i * 9, sgn = Math.sign(ly - hubY);
+        const xe = X0 + Math.max(ts.length - 1, 0) * GAP + 34, lead = 'M168 ' + hubY + 'H' + xt + (sgn ? 'V' + (ly - 14 * sgn) + 'l14 ' + (14 * sgn) : '') + 'H';
+        const xk = k >= ts.length ? xe : X0 + k * GAP;
+        svg.append(S('path', { class: 'mp-line mp-rest', d: lead + xe, stroke: col }), S('path', { class: 'mp-line', d: lead + (k ? X0 + (Math.min(k, ts.length) - 1) * GAP : xt + 14 * Math.abs(sgn)), stroke: col }));
+        svg.append(S('text', { class: 'mp-name', x: xe + 26, y: ly + 1, fill: col }, clip(o.p.name, 30)), S('text', { class: k >= ts.length ? 'mp-count mp-flag' : 'mp-count', x: xe + 26, y: ly + 18 }, k >= ts.length ? 'เคลียร์ครบ ' + ts.length + ' สถานี' : k + ' / ' + ts.length + ' สถานี'));
+        ts.forEach((t, j) => {
+          const x = X0 + j * GAP, st = S('g', { class: 'mp-st' + (t.done ? ' done' : ''), transform: 'translate(' + x + ' ' + ly + ')', tabindex: '0', role: 'checkbox', 'aria-checked': t.done ? 'true' : 'false', 'aria-label': t.text });
+          st.append(S('title', null, t.text + (t.done ? ' (เสร็จแล้ว คลิกเพื่อยกเลิก)' : ' (คลิกเพื่อติ๊กว่าเสร็จ)')), S('circle', { r: 8, fill: t.done ? col : '#0b0b0c', stroke: col }), S('text', { x: 6, y: -16, transform: 'rotate(-36 6 -16)' }, clip(t.text, 17)));
+          st.onclick = () => toggle(t);
+          st.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(t); } };
+          svg.append(st);
+        });
+        if (ts.length) {
+          const id = o.p.id || '-', from = trainAt[id], tn = S('g', { class: 'mp-train' });
+          tn.append(S('circle', { class: 'ring', r: 15, stroke: col }), S('polygon', { points: '-15,-9 17,-9 13,9 -19,9', stroke: col }));
+          tn.style.transform = 'translate(' + (from == null ? xk : from.x) + 'px,' + (from == null ? ly : from.y) + 'px)';
+          svg.append(tn); seen[id] = { x: xk, y: ly };
+          if (from != null && (from.x !== xk || from.y !== ly)) requestAnimationFrame(() => requestAnimationFrame(() => { tn.style.transform = 'translate(' + xk + 'px,' + ly + 'px)'; }));
+        }
+        maxX = Math.max(maxX, xe + 300);
+      });
+      const hub = S('g', { class: 'mp-hub', transform: 'translate(0 ' + (hubY - 22) + ')' });
+      hub.append(S('rect', { x: 6, y: 0, width: 164, height: 44, transform: 'skewX(-10)' }), S('text', { x: 14, y: 20 }, clip(g.w.name, 15)), S('text', { class: 'n', x: 14, y: 36 }, done + ' / ' + all + ' สถานี'));
+      svg.append(hub);
+      y = top + n * ROW + 40;
+    });
+    trainAt = seen;
+    size.w = maxX; size.h = Math.max(y - 40, 80); svg.setAttribute('width', size.w); svg.setAttribute('height', size.h);
+    if (!tr.length) stage.append(empty('ยังไม่มีสายให้วิ่ง', 'เพิ่มงานในโปรเจกต์ก่อน แต่ละโปรเจกต์ที่มีงานจะเป็นหนึ่งสาย งานแต่ละข้อเป็นหนึ่งสถานี'));
+    stage.append(el('div', 'bg-hint', 'คลิกสถานีเพื่อติ๊กงาน รถจะวิ่งไปสถานีถัดไป · ลากพื้นหลังเพื่อเลื่อน · ล้อเมาส์เพื่อซูม'));
+    place();
+  }
+
+  /* ----- Notepad ----- */
+  function toText() {
+    const out = [];
+    tree(false).forEach((g) => {
+      if (g.w.id) out.push('# ' + g.w.name);
+      g.ps.forEach((o) => {
+        if (o.p.id) out.push('## ' + o.p.name);
+        o.ts.forEach((t) => out.push('- [' + (t.done ? 'x' : ' ') + '] ' + t.text));
+        out.push('');
+      });
+    });
+    return out.join('\n').replace(/\n+$/, '\n');
+  }
+  function parse(text) {
+    const rows = [];
+    String(text).split(/\r?\n/).forEach((line) => {
+      let s = line.trim(); if (!s) return;
+      let m;
+      if ((m = /^##\s*(.+)$/.exec(s))) { rows.push({ k: 'p', name: m[1].trim().slice(0, 200) }); return; }
+      if ((m = /^#\s*(.+)$/.exec(s))) { rows.push({ k: 'w', name: m[1].trim().slice(0, 200) }); return; }
+      let done = false;
+      if ((m = /^[-*•]\s*\[( |x|X|✓|✔)?\]\s*(.*)$/.exec(s))) { done = !!m[1] && m[1] !== ' '; s = m[2]; }
+      else { s = s.replace(/^[-*•]\s*/, ''); }
+      if (/(✅|☑️?|✔️?)\s*$/.test(s)) { done = true; s = s.replace(/\s*(✅|☑️?|✔️?)\s*$/, ''); }
+      s = s.replace(/\s*(⏳|⌛)\s*$/, '').trim().slice(0, 300);
+      if (s) rows.push({ k: 't', text: s, done: done });
+    });
+    return rows;
+  }
+  function saveNote() {
+    const rows = parse(noteText);
+    if (!rows.some((r) => r.k === 't') && !rows.length) { T.toast('ยังไม่มีอะไรให้บันทึก พิมพ์งานขึ้นต้นด้วย - ก่อน'); return; }
+    const all = items(), before = JSON.stringify(all), now = Date.now(), keep = new Set(), known = {};
+    all.filter(T.isP).forEach((p) => { known[p.id] = 1; });
+    let w = null, p = null, n = 0, add = 0, tick = 0;
+    const find = (ok) => all.find((x) => !keep.has(x) && ok(x)), mk = (x) => { all.push(x); return x; };
+    rows.forEach((r) => {
+      if (r.k === 'w') { w = find((x) => T.isW(x) && String(x.name).trim() === r.name) || mk({ id: T.uid('w'), type: 'work', name: r.name, created: now + n++, collapsed: false }); keep.add(w); p = null; }
+      else if (r.k === 'p') {
+        if (!w) { w = find((x) => T.isW(x)) || mk({ id: T.uid('w'), type: 'work', name: 'Work 1', created: now + n++, collapsed: false }); keep.add(w); }
+        p = find((x) => T.isP(x) && x.work === w.id && String(x.name).trim() === r.name) || mk({ id: T.uid('p'), type: 'project', name: r.name, created: now + n++, collapsed: false, work: w.id }); keep.add(p);
+      } else {
+        const pid = p ? p.id : null;
+        let t = find((x) => T.isT(x) && String(x.text).trim() === r.text && (pid ? x.project === pid : (!x.project || !known[x.project])));
+        if (!t) { t = mk({ id: T.uid('t'), text: r.text, done: r.done, created: now + n++, doneAt: r.done ? now : null }); if (pid) t.project = pid; add++; }
+        else if (!!t.done !== r.done) { t.done = r.done; t.doneAt = r.done ? now : null; tick++; }
+        keep.add(t);
+      }
+    });
+    let gone = 0;
+    for (let i = all.length - 1; i >= 0; i--) { const x = all[i]; if ((T.isT(x) || T.isP(x) || T.isW(x)) && !keep.has(x)) { all.splice(i, 1); gone++; } }
+    noteDirty = false; commit(); draw();
+    T.toast('บันทึกแล้ว: เพิ่ม ' + add + ' · ติ๊กเปลี่ยน ' + tick + ' · ลบ ' + gone, () => { restore(before); noteDirty = false; }, 'เลิกทำ', 9000);
+  }
+  function drawNote() {
+    const wrap = el('div', 'np'), ta = el('textarea', 'np-text'), sideBox = el('div', 'np-side'), state = el('span');
+    if (!noteDirty) noteText = toText();
+    ta.value = noteText; ta.spellcheck = false; ta.setAttribute('aria-label', 'รายการงานทั้งหมดเป็นข้อความ');
+    const mark = () => { state.textContent = noteDirty ? 'มีการแก้ที่ยังไม่ได้บันทึก' : 'ตรงกับรายการแล้ว'; state.className = noteDirty ? 'np-dirty' : ''; };
+    ta.oninput = () => { noteText = ta.value; noteDirty = true; mark(); };
+    ta.onkeydown = (e) => {
+      e.stopPropagation();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNote(); }
+      else if (e.key === 'Tab') { e.preventDefault(); ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); }
+    };
+    const save = tool('บันทึกเป็นงาน', 'เขียนข้อความนี้กลับเป็นรายการงาน (Ctrl+S)', saveNote, 'red'), reload = tool('ดึงจากรายการใหม่', 'ทิ้งที่พิมพ์ไว้ แล้วเขียนข้อความใหม่จากรายการงานตอนนี้', () => { noteDirty = false; draw(); });
+    const how = document.createElement('code'); how.textContent = '# ชื่อ Work\n## ชื่อโปรเจกต์\n- [ ] งานที่ยังไม่เสร็จ\n- [x] งานที่เสร็จแล้ว\n- งานใหม่ พิมพ์แค่นี้ก็ได้';
+    sideBox.append(el('b', null, 'Notepad'), el('span', null, 'พิมพ์ทั้งรายการเป็นข้อความ แล้วกดบันทึก งานที่ลบออกจากข้อความจะถูกลบจากรายการด้วย (กดเลิกทำได้) ลงท้ายบรรทัดด้วย ✅ ก็นับว่าเสร็จ'), how, save, reload, state);
+    wrap.append(ta, sideBox); stage.replaceChildren(wrap); stage.classList.add('text'); mark();
+  }
+
+  /* ----- วิธีใช้: the short guide, one card per subject ----- */
+  function drawGuide() {
+    const data = (window.TW_GUIDE || {})[window.TWI && window.TWI.en ? 'en' : 'th'] || [], wrap = el('div', 'bg-guide');
+    data.forEach((sec) => {
+      const c = el('article', 'gd-card'), ul = el('ul');
+      sec[1].forEach((line) => ul.append(el('li', null, line)));
+      c.append(el('h3', null, sec[0]), ul); wrap.append(c);
+    });
+    stage.replaceChildren(wrap); stage.classList.add('text');
+  }
+
+  /* ----- undo and redo: a short history of the whole list ----- */
+  let hist = [], hi = -1, quiet = false;
+  const bare = (j) => j.replace(/"u":\d+,?/g, '');
+  function snap() {
+    if (quiet) return;
+    const j = JSON.stringify(items());
+    if (hi >= 0 && bare(j) === bare(hist[hi])) return;
+    hist = hist.slice(0, hi + 1); hist.push(j); if (hist.length > 60) hist.shift(); hi = hist.length - 1;
+  }
+  function restore(json) {
+    let list; try { list = JSON.parse(json); } catch (e) { return; }
+    const all = items(); quiet = true; all.length = 0; list.forEach((x) => all.push(x)); commit(); quiet = false;
+  }
+  function step(d) { const k = hi + d; if (k < 0 || k >= hist.length) return; hi = k; restore(hist[k]); draw(); }
+  document.addEventListener('keydown', (e) => {
+    if (!on || !(e.ctrlKey || e.metaKey) || /^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); step(-1); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); step(1); }
+  });
+
+  /* ----- drawing, and following the list ----- */
+  function draw() {
+    if (!on) return;
+    if (view === 'flow') drawFlow(); else if (view === 'map') drawMap(); else if (view === 'guide') drawGuide(); else drawNote();
+    drawHead(); drawSum();
+  }
+  let timer = 0;
+  new MutationObserver(() => {
+    if (!on) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => { snap(); const a = document.activeElement; if (view === 'guide' || (view === 'note' && (noteDirty || (a && a.classList && a.classList.contains('np-text'))))) { drawHead(); drawSum(); return; } if (a && a.classList && a.classList.contains('fb-edit')) return; draw(); }, 60);
+  }).observe($('board'), { childList: true, subtree: true });
+  function set(v, silent) {
+    v = !!v; if (v === on) return;
+    on = v; root.classList.toggle('xbig', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false'); W.big(on); closePop();
+    if (!silent) T.setPref('big', on);
+    if (on) { hist = []; hi = -1; snap(); noteDirty = false; trainAt = {}; fitted = {}; draw(); setTimeout(() => { if (on && cam[view]) { fitted[view] = 1; fitAll(.6); } }, 260); }
+    else { stage.replaceChildren(); if (T.refit) setTimeout(T.refit, 120); }
+  }
+  btn.onclick = () => set(!on);
+  T.openGuide = () => { view = 'guide'; T.setPref('bigView', view); if (on) draw(); else set(true); };
+  if (!T.prefs.guideSeen) { T.setPref('guideSeen', true); setTimeout(() => T.toast('มือใหม่? เปิดวิธีใช้ได้เลย', T.openGuide, 'วิธีใช้', 12000), 3000); }
+  window.addEventListener('resize', () => { if (on) place(); });
+  if (T.prefs.big === true && !root.classList.contains('xlock')) set(true, true);
+});

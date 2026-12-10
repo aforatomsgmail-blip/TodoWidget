@@ -105,7 +105,7 @@
     rung.cd = false; render();
   }
   function paint(d) {
-    if (clockEl) { clockEl.textContent = two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()); dateEl.textContent = 'วัน' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + (d.getFullYear() + 543); }
+    if (clockEl) { clockEl.textContent = two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()); dateEl.textContent = 'วัน' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + (d.getFullYear() + (window.TWI && TWI.en ? 0 : 543)); }
     if (swEl) swEl.textContent = hms((sw.run ? Date.now() - sw.base : 0) + sw.acc, true);
     if (cdEl) cdEl.textContent = cd.end > Date.now() ? hms(cd.end - Date.now()) : '0:00';
   }
@@ -113,7 +113,8 @@
   /* ----- ticking ----- */
   function tick() {
     var d = new Date(), now = d.getTime();
-    btn.textContent = two(d.getHours()) + ':' + two(d.getMinutes());
+    var hm = two(d.getHours()) + ':' + two(d.getMinutes());
+    if (btn.textContent !== hm) btn.textContent = hm;
     if (!box.hidden) paint(d);
     if (cd.end && now >= cd.end) {
       var mins = cd.mins; cd.end = 0; T.setPref('countdown', cd);

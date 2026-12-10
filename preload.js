@@ -7,13 +7,25 @@ contextBridge.exposeInMainWorld('widget', {
   onImport: (cb) => { ipcRenderer.on('data:import', (e, items) => cb(items)); },
   setPref: (key, value) => ipcRenderer.send('prefs:set', key, value),
   size: (height) => ipcRenderer.send('win:size', height),
+  grow: (height) => ipcRenderer.sendSync('win:grow', height),
   pin: (on) => ipcRenderer.send('win:pin', !!on),
   lockin: (on) => ipcRenderer.send('win:lockin', !!on),
+  big: (on) => ipcRenderer.send('win:big', !!on),
   minimize: () => ipcRenderer.send('win:min'),
   close: () => ipcRenderer.send('win:close'),
   zoom: (factor) => ipcRenderer.send('win:zoom', factor),
   autostart: (set) => ipcRenderer.invoke('app:autostart', set),
   backup: () => ipcRenderer.invoke('app:backup'),
+  mascot: {
+    set: (bytes) => ipcRenderer.invoke('mascot:set', bytes),
+    clear: () => ipcRenderer.invoke('mascot:clear')
+  },
+  update: {
+    state: () => ipcRenderer.invoke('update:state'),
+    check: () => ipcRenderer.invoke('update:check'),
+    restart: () => ipcRenderer.send('update:restart'),
+    onReady: (cb) => { ipcRenderer.on('update:ready', (e, u) => cb(u)); }
+  },
   media: (on) => ipcRenderer.send('media:use', !!on),
   onMedia: (cb) => { ipcRenderer.on('media:key', (e, key) => cb(key)); },
   sync: {
@@ -39,7 +51,7 @@ contextBridge.exposeInMainWorld('widget', {
     on: (cb) => { ipcRenderer.on('group:event', (e, ev) => cb(ev)); }
   },
   yt: {
-    load: (id, volume) => ipcRenderer.send('yt:load', id, volume),
+    load: (id, volume, at) => ipcRenderer.send('yt:load', id, volume, at),
     cmd: (name, arg) => ipcRenderer.send('yt:cmd', name, arg),
     info: (id) => ipcRenderer.invoke('yt:info', id),
     search: (text) => ipcRenderer.invoke('yt:search', text),

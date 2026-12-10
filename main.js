@@ -7,13 +7,23 @@ const os = require('os');
 
 // Group projects copy attached files straight between members' computers; inside one home network that only works
 // when the two programs may tell each other their local addresses (sent encrypted, to group members only).
-app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+// one switch holds every feature that is turned off (a second appendSwitch would replace the first);
+// the spare renderer is an idle extra process this small program never needs
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns,SpareRendererForSitePerProcess');
+// Low RAM mode (a setting) is read before the program is ready, because switching off graphics acceleration has to happen that early
+let lowAtStart = false;
+try { lowAtStart = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'todo-data.json'), 'utf8')).prefs.lowRam === true; } catch (e) { /* first start, or no settings yet */ }
+if (lowAtStart) app.disableHardwareAcceleration();
+function lowRam() { return state.prefs.lowRam === true; }
+const VERSION = (() => { try { return require('./package.json').version; } catch (e) { return app.getVersion(); } })();
+let update = null;
 
 const WIDTH = 400;
 const DOCK_WIDTH = 340;   // Locked In: a narrow strip at the bottom-right of the screen
 let docked = false;
+let big = false;          // the big screen: a normal large window in the middle of the display, not kept on top
 const UI_DIR = path.join(__dirname, 'ui');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
 
 let win = null;
 let port = 0;
@@ -69,6 +79,15 @@ function serve() {
       let p = '/';
       try { p = decodeURIComponent((req.url || '/').split('?')[0]); } catch (e) { /* use root */ }
       if (p === '/') p = '/index.html';
+      if (p === '/user/mascot') {
+        const mf = mascotFile();
+        if (!mf) { res.writeHead(404); return res.end(); }
+        return fs.readFile(mf, (err, buf) => {
+          if (err) { res.writeHead(404); return res.end(); }
+          res.writeHead(200, { 'Content-Type': TYPES[path.extname(mf)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+          res.end(buf);
+        });
+      }
       const file = path.normalize(path.join(UI_DIR, p));
       if (!file.startsWith(UI_DIR + path.sep)) { res.writeHead(403); return res.end(); }
       fs.readFile(file, (err, buf) => {
@@ -95,7 +114,7 @@ function startPosition() {
   return { x: a.x + a.width - WIDTH - 24, y: a.y + 24 };
 }
 function rememberPosition() {
-  if (!win || win.isDestroyed() || win.isMinimized() || docked) return;
+  if (!win || win.isDestroyed() || win.isMinimized() || docked || big) return;
   const b = win.getBounds();
   state.bounds = { x: b.x, y: b.y };
   persist();
@@ -106,7 +125,8 @@ function rememberPosition() {
 let topMark = '';
 function keepOnTop() {
   if (!win || win.isDestroyed()) return;
-  const pinned = docked || state.prefs.pin !== false;
+  const pinned = !big && (docked || state.prefs.pin !== false);
+  if (big && win.isAlwaysOnTop()) win.setAlwaysOnTop(false);
   if (pinned && !win.isMinimized() && win.isVisible()) {
     win.setAlwaysOnTop(true, 'screen-saver');
     // Raise above other always-on-top windows too, without taking the keyboard.
@@ -164,7 +184,8 @@ function createWindow() {
   setInterval(keepOnTop, 1500);
   const home = 'http://127.0.0.1:' + port + '/';
   win.loadURL(home);
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { win.show(); if (update) update.started(); });
+  ['minimize', 'restore', 'hide', 'show'].forEach((ev) => win.on(ev, () => ytPlace(ytLastS)));
   win.webContents.on('did-finish-load', () => { try { win.webContents.setZoomFactor(zoomNow()); } catch (e) { /* keep default */ } });
   win.on('moved', rememberPosition);
   win.on('close', () => { rememberPosition(); flush(); });
@@ -251,11 +272,11 @@ ipcMain.on('data:items', (e, items) => {
 ipcMain.on('prefs:set', (e, key, value) => {
   if (!mine(e) || typeof key !== 'string' || key.length > 40) return;
   state.prefs[key] = value; persist();
+  if (key === 'lockVideo' || key === 'lowRam') ytPlace(ytLastS);
 });
-ipcMain.on('win:size', (e, h) => {
-  if (!mine(e)) return;
+function sizeTo(h) {
   h = Math.round(Number(h));
-  if (!(h > 0)) return;
+  if (!(h > 0) || !win || win.isDestroyed() || big) return;
   if (docked) { dockNow(Math.round(h * zoomNow())); return; }
   const b = win.getBounds();
   const area = screen.getDisplayMatching(b).workAreaSize;
@@ -263,7 +284,10 @@ ipcMain.on('win:size', (e, h) => {
   h = Math.max(120, Math.min(Math.round(h * z), area.height - 20));
   if (b.height === h && b.width === width) return;
   win.setBounds({ x: b.x, y: b.y, width: width, height: h });
-});
+}
+ipcMain.on('win:size', (e, h) => { if (mine(e)) sizeTo(h); });
+// growing: the page waits for this answer, so the window is already tall enough when the new rows are painted
+ipcMain.on('win:grow', (e, h) => { try { if (mine(e)) sizeTo(h); } catch (err) { /* keep the old size */ } finally { e.returnValue = true; } });
 // Locked In: the window becomes a narrow strip that sits at the bottom-right corner, above everything.
 function dockNow(height) {
   if (!win || win.isDestroyed()) return;
@@ -272,7 +296,30 @@ function dockNow(height) {
   const width = Math.round(DOCK_WIDTH * zoomNow());
   const h = Math.max(40, Math.min(Math.round(height) || 64, a.height - 20));
   win.setBounds({ x: a.x + a.width - width - 10, y: a.y + a.height - h - 10, width: width, height: h });
+  ytPlace(ytLastS);
 }
+// The big screen: the widget's column on the left and a workspace beside it (the page draws it; this sizes the window).
+ipcMain.on('win:big', (e, on) => {
+  if (!mine(e) || !win || win.isDestroyed()) return;
+  on = !!on;
+  if (on === big) return;
+  if (on) {
+    rememberPosition();
+    docked = false; big = true;
+    let a;
+    try { a = screen.getDisplayMatching(win.getBounds()).workArea; } catch (err) { a = screen.getPrimaryDisplay().workArea; }
+    const w = Math.min(a.width - 24, 1500), h = Math.min(a.height - 24, 920);
+    win.setAlwaysOnTop(false);
+    win.setBounds({ x: a.x + Math.round((a.width - w) / 2), y: a.y + Math.round((a.height - h) / 2), width: w, height: h });
+  } else {
+    big = false;
+    const pos = startPosition();
+    win.setBounds({ x: pos.x, y: pos.y, width: Math.round(WIDTH * zoomNow()), height: 560 });
+    if (state.prefs.pin !== false) { win.setAlwaysOnTop(true, 'screen-saver'); win.moveTop(); }
+  }
+  ytPlace(ytLastS);
+  log('big', on);
+});
 ipcMain.on('win:lockin', (e, on) => {
   if (!mine(e) || !win || win.isDestroyed()) return;
   on = !!on;
@@ -289,6 +336,7 @@ ipcMain.on('win:lockin', (e, on) => {
     win.setBounds({ x: pos.x, y: pos.y, width: Math.round(WIDTH * zoomNow()), height: b.height });
     if (state.prefs.pin === false) win.setAlwaysOnTop(false);
   }
+  ytPlace(ytLastS);
   log('lockin', on);
 });
 ipcMain.on('win:zoom', (e, z) => {
@@ -298,6 +346,7 @@ ipcMain.on('win:zoom', (e, z) => {
   state.prefs.zoom = z; persist();
   try { win.webContents.setZoomFactor(z); } catch (err) { /* keep going */ }
   const b = win.getBounds();
+  if (big) return;
   if (docked) { dockNow(b.height); return; }
   win.setBounds({ x: b.x, y: b.y, width: Math.round(WIDTH * z), height: b.height });
 });
@@ -412,6 +461,7 @@ ipcMain.on('win:min', (e) => { if (mine(e)) win.minimize(); });
    on youtube.com itself, out of sight, and driven through the page's own player. */
 const YT_HOME = /^https:\/\/([a-z0-9-]+\.)?(youtube\.com|google\.com|google\.co\.[a-z]+)\//i;
 const YT_STATUS = `(function(){
+  try{document.documentElement.classList.toggle('tw-video',!!window.__twVideo)}catch(e){}
   if(!window.__twAds){window.__twAds=setInterval(function(){try{
     var p=document.getElementById('movie_player'),v=document.querySelector('video.html5-main-video')||document.querySelector('video');
     if(!p||!v)return;
@@ -433,6 +483,7 @@ const YT_STATUS = `(function(){
   var has=!!v&&(v.readyState>0||!!v.currentSrc);
   var d=null;try{d=p&&p.getVideoData?p.getVideoData():null}catch(e){}
   var st=-1;try{st=p&&p.getPlayerState?p.getPlayerState():-1}catch(e){}
+  try{var q=window.__twQ||'auto';if(st>0&&!ad&&p&&p.setPlaybackQualityRange){var qk=q+'|'+(d&&d.video_id||'');if(window.__twQd!==qk){if(q==='auto'){try{localStorage.removeItem('yt-player-quality')}catch(e){}}p.setPlaybackQualityRange(q,q);window.__twQd=qk}}}catch(e){}
   var err='';
   if(document.querySelector('ytd-watch-flexy[player-unavailable]')){
     var r=document.querySelector('yt-playability-error-supported-renderers');
@@ -453,8 +504,19 @@ const YT_PAUSE = ytJS("if(p&&p.pauseVideo){p.pauseVideo()}else if(v){v.pause()}"
 // Only the development self test points this somewhere else.
 const YT_WATCH = (process.env.TW_SMOKE && process.env.TW_YT_BASE) || 'https://www.youtube.com/watch?v=';
 
-let yt = null, ytPoll = null, ytBusy = false;
+// What the hidden page never needs is switched off to save memory: comments, the suggestions column, the
+// site header and the player's own buttons. With tw-video on <html> the picture alone fills the window.
+const YT_CSS = `#secondary,#below,#comments,#related,#masthead-container,ytd-comments,ytd-live-chat-frame,.ytp-ce-element,.ytp-endscreen-content,.ytp-pause-overlay,.ytp-chrome-top,.ytp-gradient-top,.ytp-chrome-bottom,.ytp-gradient-bottom{display:none!important}
+html.tw-video,html.tw-video body{overflow:hidden!important;background:#000!important}
+html.tw-video #movie_player{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483000!important;background:#000!important}
+html.tw-video #movie_player .html5-video-container{width:100%!important;height:100%!important}
+html.tw-video #movie_player video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important}`;
+// Picture quality is left to YouTube (the sound stays exactly as on the site); only the small Locked In picture asks for 360p.
+const YT_IDLE_MS = 10 * 60 * 1000;   // a song left paused this long: the page is closed, and reopened at the same second on play
+
+let yt = null, ytPoll = null, ytBusy = false, ytSesReady = false;
 let ytId = null, ytWant = false, ytSeen = false, ytVol = 0.8, ytVolSet = false, ytKick = 0, ytLast = '', ytLoop = true;
+let ytLastS = null, ytMode = 'hidden', ytSleep = null, ytIdleAt = 0;
 
 function ytSend(s) { if (win && !win.isDestroyed()) win.webContents.send('yt:state', s); }
 function ytRun(js) {
@@ -465,56 +527,100 @@ function ytVolume() {
   const n = Math.round(Math.max(0, Math.min(1, ytVol)) * 100);
   return ytRun(ytJS(`if(p&&p.setVolume){p.setVolume(${n});if(${n}>0&&p.isMuted&&p.isMuted()&&!p.classList.contains('ad-showing'))p.unMute()}else if(v){v.volume=${n}/100;v.muted=false}`));
 }
+function ytVideoOn() { return docked && !lowRam() && state.prefs.lockVideo !== false; }
 function ytWindow() {
   if (yt && !yt.isDestroyed()) return yt;
   yt = new BrowserWindow({
-    show: false, width: 800, height: 520, skipTaskbar: true, title: 'TodoWidget player',
+    show: false, width: 800, height: 520, frame: false, thickFrame: false, hasShadow: false, resizable: false,
+    skipTaskbar: true, title: 'TodoWidget player', backgroundColor: '#000000',
     webPreferences: {
       partition: 'persist:youtube', contextIsolation: true, nodeIntegration: false, sandbox: true,
       autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false, spellcheck: false
     }
   });
-  yt.webContents.session.setPermissionRequestHandler((wc, permission, cb) => cb(false));
+  ytMode = 'hidden';
+  const ses = yt.webContents.session;
+  ses.setPermissionRequestHandler((wc, permission, cb) => cb(false));
+  // thumbnails and channel pictures of a page nobody looks at
+  if (!ytSesReady) { ytSesReady = true; ses.webRequest.onBeforeRequest({ urls: ['https://i.ytimg.com/*', 'https://yt3.ggpht.com/*'] }, (d, cb) => cb({ cancel: d.resourceType === 'image' })); }
   yt.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   yt.webContents.on('will-navigate', (e, url) => { if (!YT_HOME.test(url)) e.preventDefault(); });
+  yt.webContents.on('dom-ready', () => { if (yt && !yt.isDestroyed()) yt.webContents.insertCSS(YT_CSS).catch(() => {}); });
   yt.webContents.on('did-fail-load', (e, code, desc, url, isMainFrame) => {
     if (!isMainFrame || code === -3) return;
     log('yt load failed', code, desc);
     ytSend({ fail: desc || String(code), id: ytId });
   });
-  yt.on('close', (e) => { if (win && !win.isDestroyed()) { e.preventDefault(); yt.hide(); } });
-  yt.on('closed', () => { yt = null; });
+  yt.on('close', (e) => { if (win && !win.isDestroyed()) { e.preventDefault(); yt.hide(); ytMode = 'hidden'; } });
+  yt.on('closed', () => { yt = null; ytMode = 'hidden'; });
   return yt;
+}
+// Where the player window is: out of sight (normal), a small picture sitting on top of the Locked In strip,
+// or a real window in the middle of the screen when YouTube asks the person something (consent, sign-in).
+function ytPlace(s) {
+  if (!yt || yt.isDestroyed()) { ytMode = 'hidden'; return; }
+  const ask = !!(s && /consent\.|accounts\.google/.test(s.host || ''));
+  const seen = win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
+  const want = ask ? 'ask' : (ytVideoOn() && ytId && s && s.has && seen ? 'video' : 'hidden');
+  try {
+    if (want === 'video') {
+      const b = win.getBounds(), z = zoomNow();
+      const w = Math.max(160, b.width - Math.round(26 * z)), h = Math.round(w * 9 / 16);
+      const r = { x: b.x + Math.round(15 * z), y: b.y - h + Math.round(4 * z), width: w, height: h }, c = yt.getBounds();
+      if (c.x !== r.x || c.y !== r.y || c.width !== r.width || c.height !== r.height) yt.setBounds(r);
+    }
+    if (want === ytMode) return;
+    if (want === 'ask') {
+      log('yt needs attention', s.host);
+      yt.setIgnoreMouseEvents(false); yt.setFocusable(true); yt.setAlwaysOnTop(false); yt.setSize(800, 600); yt.center(); yt.show();
+    } else if (want === 'video') {
+      yt.setIgnoreMouseEvents(true); yt.setFocusable(false); yt.setAlwaysOnTop(true, 'screen-saver'); yt.showInactive();
+    } else { yt.hide(); }
+    ytMode = want;
+  } catch (e) { log('yt place failed', e && e.message); }
 }
 async function ytTick() {
   if (ytBusy || !ytId || !yt || yt.isDestroyed()) return;
   ytBusy = true;
   let s = null;
-  try { s = await ytRun('window.__twLoop=' + (ytLoop ? 'true' : 'false') + ';' + YT_STATUS); } finally { ytBusy = false; }
-  if (!s || !ytId) return;
-  // A consent or sign-in page has to be answered by the person: bring the window out for that.
-  const away = /consent\.|accounts\.google/.test(s.host || '');
-  if (away && !yt.isVisible()) { log('yt needs attention', s.host); yt.show(); }
-  if (!away && yt.isVisible() && s.has) yt.hide();
+  const vid = ytVideoOn();
+  try { s = await ytRun('window.__twLoop=' + (ytLoop ? 'true' : 'false') + ';window.__twVideo=' + (vid ? 'true' : 'false') + ';window.__twQ="' + (vid ? 'medium' : 'auto') + '";' + YT_STATUS); } finally { ytBusy = false; }
+  if (!s || !ytId || !yt || yt.isDestroyed()) return;
+  ytLastS = s; ytPlace(s);
   if (s.has && !ytVolSet) { ytVolSet = true; ytVolume(); }
   if (!s.paused) ytSeen = true;
   else if (ytWant && !ytSeen && s.has && !s.err && Date.now() - ytKick > 1500) { ytKick = Date.now(); ytRun(YT_PLAY); }
   const mark = [s.id, s.state, s.paused, s.ad, s.err, s.has, s.ended].join('|');
   if (mark !== ytLast) { ytLast = mark; log('yt', { id: s.id, state: s.state, paused: s.paused, ad: s.ad, has: s.has, ended: s.ended, err: s.err, title: s.title }); }
   ytSend(s);
+  // a song left paused: after a while the page is closed to give the memory back; play opens it again at the same second
+  if (s.has && s.paused && !ytWant && !s.ad && !s.err && s.id === ytId && ytMode !== 'ask') {
+    if (!ytIdleAt) ytIdleAt = Date.now();
+    else if (Date.now() - ytIdleAt > (Number(process.env.TW_YT_IDLE_MS) || (lowRam() ? YT_IDLE_MS / 5 : YT_IDLE_MS))) {
+      ytSleep = { id: ytId, t: s.ended ? 0 : (s.t || 0) }; ytIdleAt = 0;
+      clearInterval(ytPoll); ytPoll = null;
+      if (yt && !yt.isDestroyed()) yt.destroy();
+      yt = null; ytMode = 'hidden';
+      log('yt nap', ytSleep.id, Math.round(ytSleep.t));
+    }
+  } else { ytIdleAt = 0; }
 }
 function ytDestroy() {
-  clearInterval(ytPoll); ytPoll = null; ytId = null;
+  clearInterval(ytPoll); ytPoll = null; ytId = null; ytSleep = null; ytLastS = null; ytIdleAt = 0;
   if (yt && !yt.isDestroyed()) yt.destroy();
-  yt = null;
+  yt = null; ytMode = 'hidden';
 }
-ipcMain.on('yt:load', (e, id, vol) => {
-  if (!mine(e) || typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) return;
-  ytId = id; ytWant = true; ytSeen = false; ytVolSet = false; ytKick = 0; ytLast = '';
-  if (typeof vol === 'number' && vol >= 0 && vol <= 1) ytVol = vol;
-  log('yt open', id);
-  ytWindow().loadURL(YT_WATCH + id).catch(() => { /* reported by did-fail-load */ });
+function ytOpen(id, at) {
+  ytId = id; ytWant = true; ytSeen = false; ytVolSet = false; ytKick = 0; ytLast = ''; ytSleep = null; ytIdleAt = 0; ytLastS = null;
+  at = Math.floor(Number(at) || 0);
+  log('yt open', id, at > 0 ? 'at ' + at + 's' : '');
+  ytWindow().loadURL(YT_WATCH + id + (at > 0 ? '&t=' + at + 's' : '')).catch(() => { /* reported by did-fail-load */ });
   if (!ytPoll) ytPoll = setInterval(ytTick, 500);
+}
+ipcMain.on('yt:load', (e, id, vol, at) => {
+  if (!mine(e) || typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) return;
+  if (typeof vol === 'number' && vol >= 0 && vol <= 1) ytVol = vol;
+  ytOpen(id, at);
 });
 const YT_LIST = (process.env.TW_SMOKE && process.env.TW_YT_LIST_BASE) || 'https://www.youtube.com/playlist?list=';
 const YT_LIST_JS = `(function(){
@@ -613,16 +719,70 @@ ipcMain.handle('yt:search', async (e, q) => {
 });
 ipcMain.on('yt:cmd', (e, name, arg) => {
   if (!mine(e)) return;
+  if (name === 'vol') { const v = Number(arg); if (v >= 0 && v <= 1) { ytVol = v; ytVolSet = true; ytVolume(); } return; }
+  if (name === 'loop') { ytLoop = !!arg; return; }
+  if (name === 'stop') { ytWant = false; ytDestroy(); return; }
+  if (ytSleep) {   // the page was closed while paused
+    if (name === 'play') { const z = ytSleep; ytOpen(z.id, z.t); ytSend({ reload: true, id: z.id }); }
+    else if (name === 'seek') { const t = Number(arg); if (t >= 0) ytSleep.t = t; }
+    return;
+  }
   if (name === 'play') { ytWant = true; ytRun(YT_PLAY); }
   else if (name === 'pause') { ytWant = false; ytRun(YT_PAUSE); }
   else if (name === 'seek') { const t = Number(arg); if (t >= 0) ytRun(ytJS(`if(p&&p.seekTo){p.seekTo(${t},true)}else if(v){v.currentTime=${t}}`)); }
-  else if (name === 'vol') { const v = Number(arg); if (v >= 0 && v <= 1) { ytVol = v; ytVolSet = true; ytVolume(); } }
-  else if (name === 'loop') { ytLoop = !!arg; }
-  else if (name === 'stop') {
-    ytWant = false; ytId = null; clearInterval(ytPoll); ytPoll = null;
-    if (yt && !yt.isDestroyed()) { yt.hide(); yt.loadURL('about:blank').catch(() => {}); }
-  }
 });
+
+/* ---------- the person's own mascot picture (PNG, GIF, WebP or JPG), kept in the data folder ---------- */
+function mascotFile() {
+  const n = state.prefs.mascotImg;
+  return typeof n === 'string' && /^mascot-\d+\.(png|gif|webp|jpg)$/.test(n) ? path.join(app.getPath('userData'), n) : null;
+}
+function pictureKind(b) {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'png';
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return 'gif';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+ipcMain.handle('mascot:set', (e, bytes) => {
+  if (!mine(e)) return null;
+  let buf;
+  try { buf = Buffer.from(bytes); } catch (err) { return { error: 'type' }; }
+  if (buf.length < 16) return { error: 'type' };
+  if (buf.length > 8 * 1024 * 1024) return { error: 'size' };
+  const ext = pictureKind(buf);
+  if (!ext) return { error: 'type' };
+  const old = mascotFile(), name = 'mascot-' + Date.now() + '.' + ext;
+  try { fs.writeFileSync(path.join(app.getPath('userData'), name), buf); } catch (err) { log('mascot: could not save', err.message); return { error: 'save' }; }
+  if (old) { try { fs.unlinkSync(old); } catch (err) { /* already gone */ } }
+  state.prefs.mascotImg = name; persist();
+  log('mascot picture', ext, buf.length);
+  return { name: name };
+});
+ipcMain.handle('mascot:clear', (e) => {
+  if (!mine(e)) return false;
+  const old = mascotFile();
+  if (old) { try { fs.unlinkSync(old); } catch (err) { /* already gone */ } }
+  delete state.prefs.mascotImg; persist();
+  return true;
+});
+
+/* ---------- updates and a memory note in the log ---------- */
+ipcMain.handle('update:state', (e) => (mine(e) ? { version: VERSION, ready: update ? update.ready() : null } : null));
+ipcMain.handle('update:check', async (e) => (mine(e) && update ? { version: VERSION, ready: await update.check() } : null));
+ipcMain.on('update:restart', (e) => { if (!mine(e)) return; flush(); app.relaunch(); app.quit(); });
+function memLog() {
+  try {
+    const by = {}; let total = 0;
+    const player = yt && !yt.isDestroyed() ? yt.webContents.getOSProcessId() : -1;
+    app.getAppMetrics().forEach((m) => {
+      const mb = ((m.memory && (m.memory.privateBytes || m.memory.workingSetSize)) || 0) / 1024;
+      const k = m.type === 'Tab' ? (m.pid === player ? 'player' : 'page') : m.type;
+      total += mb; by[k] = Math.round((by[k] || 0) + mb);
+    });
+    log('mem MB', Math.round(total), by, lowRam() ? 'low-ram' + (lowAtStart ? ' (no gpu)' : '') : '');
+  } catch (e) { /* only a note */ }
+}
 ipcMain.on('win:close', (e) => { if (mine(e)) win.close(); });
 
 if (!app.requestSingleInstanceLock()) {
@@ -642,7 +802,9 @@ if (!app.requestSingleInstanceLock()) {
     // One-time reset: an earlier build could leave always-on-top switched off without it being obvious.
     if (!state.prefs.pinReset1) { state.prefs.pin = true; state.prefs.pinReset1 = true; persist(); }
     trimLog();
-    log('start', app.getVersion(), process.versions.electron);
+    log('start', VERSION, process.versions.electron);
+    try { update = require('./update.js')({ version: VERSION, log: log, send: (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); } }); } catch (e) { log('update: could not start', e && e.message); }
+    setTimeout(memLog, 60000); setInterval(memLog, 30 * 60000);
     autoBackup();
     if (state.prefs.syncOn) syncStart();
     runImport();

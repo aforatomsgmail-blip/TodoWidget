@@ -271,7 +271,7 @@
     if (!has) { gb.replaceChildren(); return; }
     modeBar.replaceChildren(modeTab('งานส่วนตัว', !on, () => setMode('me')), modeTab('งาน Group', on, () => setMode('group'), on ? 0 : unread));
     if (!on) { gb.replaceChildren(); return; }
-    cur = g.gid; gb.replaceChildren.apply(gb, boardView(g));
+    cur = g.gid; gb.replaceChildren.apply(gb, boardView(g)); if (T.snap) T.snap(gb);
   }
   // a repaint that never interrupts typing
   function repaint() { const a = document.activeElement; if (a && gb.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return; paint(); }
