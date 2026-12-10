@@ -273,6 +273,29 @@
     if (!on) { gb.replaceChildren(); return; }
     cur = g.gid; gb.replaceChildren.apply(gb, boardView(g)); if (T.snap) T.snap(gb);
   }
+  // the big screen draws the same group work: it reads it here, and sends ticks and new work the same way the list does
+  T.group = {
+    has: () => data.groups.length > 0,
+    on: () => data.groups.length > 0 && mode === 'group',
+    setMode: setMode,
+    view: () => {
+      const g = group() || data.groups[0]; if (!g) return null;
+      const s = g.state; if (!s) return { gid: g.gid, name: g.name, wait: true, role: '', sections: [] };
+      const me = data.me.id, head = s.head === me, can = head || !!(s.members[me] && s.members[me].can), tasks = Object.values(s.tasks).filter((t) => !t.del);
+      const order = [me, null].concat(Object.keys(s.members).filter((id) => id !== me).sort((a, b) => s.members[a].name.localeCompare(s.members[b].name)));
+      return {
+        gid: g.gid, name: g.name, can: can, role: head ? 'Head' : can ? 'สั่งงานได้' : 'Participant',
+        sections: order.map((who) => ({
+          who: who, label: who === null ? 'ทุกคน' : who === me ? 'งานของฉัน' : s.members[who] ? s.members[who].name : 'สมาชิกที่ออกไปแล้ว',
+          tasks: tasks.filter((t) => (t.to || null) === who).sort((a, b) => (done(a) - done(b)) || (done(a) ? b.tick.at - a.tick.at : b.at - a.at))
+            .map((t) => ({ id: t.id, text: t.text, done: done(t), doneAt: t.tick ? t.tick.at : 0, mayTick: !done(t) && (!t.to || t.to === me), mayUntick: done(t) && (head || t.by === me) }))
+        }))
+      };
+    },
+    tick: (gid, id) => act(gid, { type: 'tick', id: id, files: [] }),
+    untick: (gid, id) => act(gid, { type: 'reopen', id: id }),
+    add: (gid, text, to) => act(gid, { type: 'task', text: text, note: '', to: to, files: [] })
+  };
   // a repaint that never interrupts typing
   function repaint() { const a = document.activeElement; if (a && gb.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return; paint(); }
   function panelView(g) {

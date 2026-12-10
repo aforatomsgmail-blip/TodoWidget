@@ -217,7 +217,7 @@ html.widget .newproj::before{box-shadow:none}
 /* ----- Locked In (computer): the player strip alone (song, buttons, seek bar, shuffle, repeat, volume), docked at the bottom-right of the screen ----- */
 html.xlock .top,html.xlock #linkForm,html.xlock #plist,html.xlock #search,html.xlock #settings,html.xlock #tools,html.xlock .scroll,html.xlock #foot,html.xlock .xbar,html.xlock .bd,html.xlock .stage,html.xlock #mas,html.xlock #mhands{display:none!important}
 html.xlock .shell{padding:6px 12px 8px 8px;gap:0}
-html.xlock .deck{margin:0 2px 0 8px;padding:9px 10px 9px 16px;animation:none;app-region:no-drag;-webkit-app-region:no-drag}
+html.xlock .deck{margin:0 2px 0 8px;padding:9px 10px 9px 16px;animation:none}
 html.xlock .discbtn,html.xlock #maxBtn{display:none!important}
 .xunlock{display:none}
 html.xlock .xunlock{display:grid;opacity:.6}
@@ -271,3 +271,12 @@ html.xlock .xvid{display:grid}
 /* ----- Low RAM mode (settings): no decorative motion at all, and no video picture in Locked In ----- */
 html.lowram *,html.lowram *::before,html.lowram *::after{animation:none!important;transition:none!important}
 html.lowram .xvid{display:none!important}
+
+/* ----- fold buttons under the top bar: เพลง and งาน each hide or show their part (computer) ----- */
+.xfold{flex:none;display:flex;gap:6px;padding:0 14px 0 8px}
+html.android .xfold,html.mini .xfold,html.xlock .xfold{display:none}
+html.xfoldMusic #deck,html.xfoldMusic #linkForm,html.xfoldMusic #plist,html.xfoldMusic #xfind{display:none!important}
+html.xfoldTasks #gmode,html.xfoldTasks .xbar,html.xfoldTasks .scroll,html.xfoldTasks #foot,html.xfoldTasks #search{display:none!important}
+/* Locked In: the strip can be dragged by its body; it opens at the bottom-right corner every time */
+html.xlock .deck{app-region:drag;-webkit-app-region:drag;cursor:grab}
+html.xlock .deck button,html.xlock .deck input{app-region:no-drag;-webkit-app-region:no-drag}

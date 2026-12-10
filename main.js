@@ -21,6 +21,7 @@ let update = null;
 const WIDTH = 400;
 const DOCK_WIDTH = 340;   // Locked In: a narrow strip at the bottom-right of the screen
 let docked = false;
+let dockPos = null;       // Locked In: where the person dragged the strip to (forgotten when Locked In is left)
 let big = false;          // the big screen: a normal large window in the middle of the display, not kept on top
 const UI_DIR = path.join(__dirname, 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
@@ -188,6 +189,8 @@ function createWindow() {
   ['minimize', 'restore', 'hide', 'show'].forEach((ev) => win.on(ev, () => ytPlace(ytLastS)));
   win.webContents.on('did-finish-load', () => { try { win.webContents.setZoomFactor(zoomNow()); } catch (e) { /* keep default */ } });
   win.on('moved', rememberPosition);
+  win.on('move', dockMoved);
+  win.on('moved', dockMoved);
   win.on('close', () => { rememberPosition(); flush(); });
   win.on('closed', () => { win = null; rendererReady = false; ytDestroy(); });
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -295,7 +298,18 @@ function dockNow(height) {
   try { a = screen.getDisplayMatching(win.getBounds()).workArea; } catch (err) { a = screen.getPrimaryDisplay().workArea; }
   const width = Math.round(DOCK_WIDTH * zoomNow());
   const h = Math.max(40, Math.min(Math.round(height) || 64, a.height - 20));
-  win.setBounds({ x: a.x + a.width - width - 10, y: a.y + a.height - h - 10, width: width, height: h });
+  // the usual spot is the bottom-right corner; after a drag the strip stays where it was put
+  const x = dockPos ? Math.max(a.x, Math.min(dockPos.x, a.x + a.width - width)) : a.x + a.width - width - 10;
+  const y = dockPos ? Math.max(a.y, Math.min(dockPos.y, a.y + a.height - h)) : a.y + a.height - h - 10;
+  dockSet = { x: x, y: y };
+  win.setBounds({ x: x, y: y, width: width, height: h });
+  ytPlace(ytLastS);
+}
+let dockSet = null;
+function dockMoved() {
+  if (!docked || !win || win.isDestroyed()) return;
+  const b = win.getBounds();
+  if (dockSet && (b.x !== dockSet.x || b.y !== dockSet.y)) { dockPos = { x: b.x, y: b.y }; dockSet = { x: b.x, y: b.y }; }
   ytPlace(ytLastS);
 }
 // The big screen: the widget's column on the left and a workspace beside it (the page draws it; this sizes the window).
@@ -326,7 +340,7 @@ ipcMain.on('win:lockin', (e, on) => {
   if (on === docked) return;
   if (on) {
     rememberPosition();
-    docked = true;
+    docked = true; dockPos = null;
     win.setAlwaysOnTop(true, 'screen-saver');
     dockNow(64);
     win.moveTop();

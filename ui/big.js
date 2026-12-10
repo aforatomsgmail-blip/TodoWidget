@@ -24,7 +24,18 @@
   /* ----- the list as a tree ----- */
   const items = () => T.items();
   const byNew = (a, b) => (a.created || 0) - (b.created || 0);
+  // Group work (the list's "งาน Group" mode) is shown the same way: the group is the Work, each person a card or a line
+  function gmode() { return !!(T.group && T.group.on()); }
+  function groupTree(v, doneFirst) {
+    const ps = v.sections.filter((sec) => sec.tasks.length || (v.can && !v.wait)).map((sec) => {
+      const ts = sec.tasks.map((t) => Object.assign({ g: v.gid }, t));
+      if (doneFirst) ts.sort((a, b) => (b.done - a.done) || ((a.doneAt || 0) - (b.doneAt || 0)));
+      return { p: { id: null, name: sec.label, who: sec.who, g: v.gid, can: v.can }, ts: ts };
+    });
+    return [{ w: { id: null, name: v.name, g: v.gid, role: v.role, wait: v.wait }, ps: ps }];
+  }
   function tree(doneFirst) {
+    if (gmode()) { const v = T.group.view(); return v ? groupTree(v, doneFirst) : []; }
     const all = items(), works = all.filter(T.isW).sort(byNew), projs = all.filter(T.isP).sort(byNew), tasks = all.filter(T.isT), ofP = {}, known = {};
     projs.forEach((p) => { known[p.id] = 1; });
     tasks.forEach((t) => { if (t.project && known[t.project]) (ofP[t.project] = ofP[t.project] || []).push(t); });
@@ -39,7 +50,17 @@
     return out;
   }
   function commit() { T.save(); T.render(true); }
-  function toggle(t) { t.done = !t.done; t.doneAt = t.done ? Date.now() : null; commit(); }
+  function toggle(t) {
+    if (t.g) {   // group work: a member sends once, the head (or whoever assigned it) can untick
+      if (t.mayUntick) { T.group.untick(t.g, t.id); return; }
+      if (!t.mayTick) { T.toast(t.done ? 'ส่งงานแล้ว ยกเลิกเองไม่ได้' : 'งานนี้สั่งให้คนอื่น'); return; }
+      T.toast('ส่งงานนี้? ติ๊กได้ครั้งเดียว', () => { flash = t.id; T.group.tick(t.g, t.id); }, 'ส่งงาน', 8000);
+      return;
+    }
+    t.done = !t.done; t.doneAt = t.done ? Date.now() : null; flash = t.done ? t.id : null; commit();
+  }
+  let flash = null, enter = true, refit = false;
+  const calm = () => root.classList.contains('lowram') || !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
   function addWork(name, projects) {
     const now = Date.now(), all = items(), w = { id: T.uid('w'), type: 'work', name: name, created: now, collapsed: false };
     all.push(w);
@@ -74,18 +95,23 @@
   function drawHead() {
     tabs.replaceChildren.apply(tabs, [['flow', 'ผังงาน'], ['map', 'แผนที่สาย'], ['note', 'Notepad'], ['guide', 'วิธีใช้']].map((v) => {
       const b = el('button', 'bg-tab', v[1]); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', view === v[0] ? 'true' : 'false');
-      b.onclick = () => { if (view === v[0]) return; view = v[0]; T.setPref('bigView', view); closePop(); draw(); if (cam[view] && !fitted[view]) { fitted[view] = 1; fitAll(.6); } };
+      b.onclick = () => { if (view === v[0]) return; view = v[0]; T.setPref('bigView', view); closePop(); enter = true; draw(); if (cam[view] && !fitted[view]) { fitted[view] = 1; fitAll(.6); } };
       return b;
     }));
-    const c = cam[view], list = [];
+    const c = cam[view], list = [], gm = gmode();
+    if (T.group && T.group.has()) {   // the same two modes as above the list
+      const mk = (label, sel, m) => { const b = el('button', 'bg-mode', label); b.type = 'button'; b.setAttribute('aria-pressed', sel ? 'true' : 'false'); b.onclick = () => { if (sel) return; enter = true; refit = true; T.group.setMode(m); }; return b; };
+      list.push(mk('งานส่วนตัว', !gm, 'me'), mk('งาน Group', gm, 'group'), sep());
+    }
     if (c) {
       list.push(tool('−', 'ซูมออก', () => zoomBy(1 / 1.2)), tool(Math.round(c.z * 100) + '%', 'กลับเป็น 100%', () => { c.z = 1; place(); drawHead(); }), tool('+', 'ซูมเข้า', () => zoomBy(1.2)), tool('พอดีจอ', 'ย่อให้เห็นทั้งหมด', () => fitAll()));
-      if (view === 'flow') list.push(sep(), tool(side ? 'เรียงลงล่าง' : 'เรียงแผ่ข้าง', 'สลับการจัดเรียงการ์ด', () => { side = !side; T.setPref('bigSide', side); draw(); fitAll(.6); }));
+      if (view === 'flow' && !gm) list.push(sep(), tool(side ? 'เรียงลงล่าง' : 'เรียงแผ่ข้าง', 'สลับการจัดเรียงการ์ด', () => { side = !side; T.setPref('bigSide', side); draw(); fitAll(.6); }));
       list.push(sep());
     }
     const u = tool('↶', 'เลิกทำ (Ctrl+Z)', () => step(-1)), r = tool('↷', 'ทำซ้ำ (Ctrl+Y)', () => step(1));
     u.disabled = hi <= 0; r.disabled = hi >= hist.length - 1;
-    list.push(u, r, sep(), tool('+ Work', 'Work ใหม่ หรือเริ่มจากแม่แบบ', openPop, 'red'), tool('ย่อกลับ', 'กลับเป็นวิดเจ็ตข้างจอ', () => set(false)));
+    if (!gm) list.push(u, r, sep(), tool('+ Work', 'Work ใหม่ หรือเริ่มจากแม่แบบ', openPop, 'red'));
+    list.push(tool('ย่อกลับ', 'กลับเป็นวิดเจ็ตข้างจอ', () => set(false)));
     tools.replaceChildren.apply(tools, list);
   }
   function closePop() { if (pop) { pop.remove(); pop = null; } }
@@ -99,19 +125,36 @@
     pane.append(pop);
   }
   function drawSum() {
-    const ts = items().filter(T.isT), done = ts.filter((t) => t.done).length, now = Date.now(), day = new Date(); day.setHours(0, 0, 0, 0);
-    const late = ts.filter((t) => !t.done && t.due > 0 && t.due < now).length, today = ts.filter((t) => t.done && t.doneAt >= day.getTime()).length;
-    const next = ts.filter((t) => !t.done).sort((a, b) => ((a.due > 0 ? a.due : Infinity) - (b.due > 0 ? b.due : Infinity)) || byNew(a, b))[0];
-    const pct = ts.length ? Math.round(done / ts.length * 100) : 0;
-    const tile = (n, label, cls) => { const d = el('div', 'bg-tile' + (cls ? ' ' + cls : '')); d.append(el('b', null, String(n)), el('span', null, label)); return d; };
+    const now = Date.now(), day = new Date(); day.setHours(0, 0, 0, 0);
+    let ts, late = 0, next;
+    if (gmode()) {
+      const v = T.group.view(); ts = [];
+      (v ? v.sections : []).forEach((sec) => sec.tasks.forEach((t) => ts.push(Object.assign({ g: v.gid }, t))));
+      next = ts.filter((t) => t.mayTick)[0] || ts.filter((t) => !t.done)[0];
+    } else {
+      ts = items().filter(T.isT); late = ts.filter((t) => !t.done && t.due > 0 && t.due < now).length;
+      next = ts.filter((t) => !t.done).sort((x, y) => ((x.due > 0 ? x.due : Infinity) - (y.due > 0 ? y.due : Infinity)) || byNew(x, y))[0];
+    }
+    const done = ts.filter((t) => t.done).length, today = ts.filter((t) => t.done && t.doneAt >= day.getTime()).length, pct = ts.length ? Math.round(done / ts.length * 100) : 0;
+    const vals = { pct: pct, left: ts.length - done, today: today, late: late };
+    const tile = (key, text, label, cls) => {
+      const d = el('div', 'bg-tile' + (cls ? ' ' + cls : '')), num = el('b', null, text); d.append(num, el('span', null, label));
+      const was = sumWas[key], to = vals[key];
+      if (was != null && was !== to && !calm()) {   // the number runs from the old value to the new one, and the tile pops
+        const t0 = performance.now(), run = (t) => { const k = Math.min(1, (t - t0) / 520), v = Math.round(was + (to - was) * (1 - Math.pow(1 - k, 3))); num.textContent = key === 'pct' ? v + '%' : String(v); if (k < 1 && num.isConnected) requestAnimationFrame(run); };
+        requestAnimationFrame(run);
+        T.tween(d, [{ transform: 'scale(1.14)' }, { transform: 'scale(1)' }], { duration: 420, easing: T.BACK });
+      }
+      return d;
+    };
     const meter = el('div', 'bg-meter'), nx = el('div', 'bg-next'), bar = el('span', 'bg-bar'), fill = el('i');
     nx.append(el('i', null, next ? 'ถัดไป' : 'ครบแล้ว'), el('span', null, next ? next.text : (ts.length ? 'เคลียร์ครบทุกงานแล้ว' : 'ยังไม่มีงาน เพิ่มได้จากปุ่ม + Work')));
-    if (next) { const ok = el('button'); ok.type = 'button'; ok.innerHTML = CHECK; ok.title = 'ติ๊กงานนี้ว่าเสร็จ'; ok.setAttribute('aria-label', 'ติ๊กว่าเสร็จ: ' + next.text); ok.onclick = () => toggle(next); nx.append(ok); }
-    fill.style.width = (sumPct || 0) + '%'; bar.append(fill); meter.append(nx, bar);
-    sum.replaceChildren(tile(pct + '%', 'เสร็จแล้ว ' + done + ' จาก ' + ts.length, pct === 100 && ts.length ? 'ok' : ''), tile(ts.length - done, 'งานที่เหลือ'), tile(today, 'เสร็จวันนี้'), tile(late, 'เลยกำหนด', late ? 'hot' : ''), meter);
-    requestAnimationFrame(() => { fill.style.width = pct + '%'; }); sumPct = pct;
+    if (next && (!next.g || next.mayTick)) { const ok = el('button'); ok.type = 'button'; ok.innerHTML = CHECK; ok.title = 'ติ๊กงานนี้ว่าเสร็จ'; ok.setAttribute('aria-label', 'ติ๊กว่าเสร็จ: ' + next.text); ok.onclick = () => toggle(next); nx.append(ok); }
+    fill.style.width = (sumWas.pct || 0) + '%'; bar.append(fill); meter.append(nx, bar);
+    sum.replaceChildren(tile('pct', pct + '%', 'เสร็จแล้ว ' + done + ' จาก ' + ts.length, pct === 100 && ts.length ? 'ok' : ''), tile('left', String(ts.length - done), 'งานที่เหลือ'), tile('today', String(today), 'เสร็จวันนี้'), tile('late', String(late), 'เลยกำหนด', late ? 'hot' : ''), meter);
+    requestAnimationFrame(() => { fill.style.width = pct + '%'; }); sumWas = vals;
   }
-  let sumPct = 0;
+  let sumWas = {};
 
   /* ----- moving around the stage ----- */
   function canvas() { return stage.querySelector('.bg-canvas'); }
@@ -146,10 +189,12 @@
     const row = el('div', 'fb-task' + (t.done ? ' done' : '')), tick = el('button', 'fb-tick'), text = el('span', null, t.text);
     tick.type = 'button'; tick.innerHTML = CHECK; tick.setAttribute('role', 'checkbox'); tick.setAttribute('aria-checked', t.done ? 'true' : 'false'); tick.setAttribute('aria-label', t.text);
     tick.onclick = () => toggle(t);
-    text.title = 'ดับเบิลคลิกเพื่อแก้ · ลากไปวางที่โปรเจกต์อื่นได้';
-    text.ondblclick = () => edit(text, t.text, (v) => { t.text = v; });
+    if (t.g) tick.disabled = !t.mayTick && !t.mayUntick;
+    else { text.title = 'ดับเบิลคลิกเพื่อแก้ · ลากไปวางที่โปรเจกต์อื่นได้'; text.ondblclick = () => edit(text, t.text, (v) => { t.text = v; }); }
+    if (flash === t.id && t.done) row.classList.add('flash');
     row.append(tick, text);
     if (!t.done && t.due > 0) { const d = new Date(t.due), tag = el('em', t.due < Date.now() ? 'late' : null, d.getDate() + '/' + (d.getMonth() + 1)); row.append(tag); }
+    if (t.g) return row;
     row.draggable = true;
     row.ondragstart = (e) => { drag = { t: t }; row.classList.add('fb-drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.text); e.stopPropagation(); };
     row.ondragend = () => { drag = null; row.classList.remove('fb-drag'); };
@@ -175,7 +220,12 @@
         items().push({ id: T.uid('t'), text: v, done: false, created: Date.now(), doneAt: null, project: p.id }); refocus = p.id; commit();
       };
       inp.dataset.p = p.id; c.append(inp);
+    } else if (p.g && p.can) {
+      const gi = el('input', 'fb-new'); gi.type = 'text'; gi.maxLength = 300; gi.placeholder = '+ สั่งงาน แล้วกด Enter'; gi.setAttribute('aria-label', 'สั่งงาน: ' + p.name);
+      gi.onkeydown = (e) => { e.stopPropagation(); if (e.key !== 'Enter') return; const v = gi.value.trim(); if (!v) return; gi.value = ''; T.group.add(p.g, v, p.who); };
+      c.append(gi);
     }
+    if (p.g) return c;
     c.ondragover = (e) => { if (drag && drag.t && (drag.t.project || null) !== p.id) { e.preventDefault(); c.classList.add('over'); } };
     c.ondragleave = () => c.classList.remove('over');
     c.ondrop = (e) => { e.preventDefault(); c.classList.remove('over'); if (!drag || !drag.t) return; const t = drag.t; drag = null; if (p.id) t.project = p.id; else delete t.project; commit(); };
@@ -188,7 +238,7 @@
     let y = 20, maxX = 0, path = '';
     tr.forEach((g) => {
       const w = g.w, wn = el('div', 'fb-work'), name = el('b', null, w.name), all = g.ps.reduce((a, o) => a + o.ts.length, 0), done = g.ps.reduce((a, o) => a + o.ts.filter((t) => t.done).length, 0);
-      wn.append(name, el('i', null, g.ps.length + ' โปรเจกต์ · ' + done + '/' + all + ' งาน')); cv.append(wn);
+      wn.append(name, el('i', null, w.g ? (w.role ? w.role + ' · ' : '') + done + '/' + all + ' งาน' : g.ps.length + ' โปรเจกต์ · ' + done + '/' + all + ' งาน')); cv.append(wn);
       wn.style.left = '0px'; wn.style.top = y + 'px';
       if (w.id) {
         name.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ'; name.ondblclick = () => edit(name, w.name, (v) => { w.name = v; });
@@ -236,6 +286,7 @@
     const p = document.createElementNS(NS, 'path'); p.setAttribute('d', path || 'M0 0'); wires.append(p);
     size.w = Math.max(maxX, 200); size.h = Math.max(y - 46, 60);
     if (!tr.length) stage.append(empty('ยังไม่มีงาน', 'กด + Work มุมขวาบน เพื่อเริ่ม Work แรก หรือเลือกจากแม่แบบ'));
+    else if (tr[0].w.g && !tr[0].ps.length) stage.append(empty('ยังไม่มีงาน', tr[0].w.wait ? 'กำลังรอข้อมูลของ Group จากสมาชิกที่ออนไลน์' : 'ยังไม่มีงานใน Group นี้ รอ Head สั่งงาน'));
     stage.append(el('div', 'bg-hint', 'ลากพื้นหลังเพื่อเลื่อน · ล้อเมาส์เพื่อซูม · ลากงานไปวางที่การ์ดอื่น · ดับเบิลคลิกเพื่อแก้ชื่อ'));
     place();
     if (refocus) { const f = cv.querySelector('.fb-new[data-p="' + refocus + '"]'); refocus = null; if (f) f.focus({ preventScroll: true }); }
@@ -260,13 +311,14 @@
         svg.append(S('text', { class: 'mp-name', x: xe + 26, y: ly + 1, fill: col }, clip(o.p.name, 30)), S('text', { class: k >= ts.length ? 'mp-count mp-flag' : 'mp-count', x: xe + 26, y: ly + 18 }, k >= ts.length ? 'เคลียร์ครบ ' + ts.length + ' สถานี' : k + ' / ' + ts.length + ' สถานี'));
         ts.forEach((t, j) => {
           const x = X0 + j * GAP, st = S('g', { class: 'mp-st' + (t.done ? ' done' : ''), transform: 'translate(' + x + ' ' + ly + ')', tabindex: '0', role: 'checkbox', 'aria-checked': t.done ? 'true' : 'false', 'aria-label': t.text });
+          if (flash === t.id && t.done && !calm()) st.append(S('circle', { class: 'mp-ping', r: 8, stroke: col }));
           st.append(S('title', null, t.text + (t.done ? ' (เสร็จแล้ว คลิกเพื่อยกเลิก)' : ' (คลิกเพื่อติ๊กว่าเสร็จ)')), S('circle', { r: 8, fill: t.done ? col : '#0b0b0c', stroke: col }), S('text', { x: 6, y: -16, transform: 'rotate(-36 6 -16)' }, clip(t.text, 17)));
           st.onclick = () => toggle(t);
           st.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(t); } };
           svg.append(st);
         });
         if (ts.length) {
-          const id = o.p.id || '-', from = trainAt[id], tn = S('g', { class: 'mp-train' });
+          const id = o.p.g ? 'g' + o.p.who : (o.p.id || '-'), from = trainAt[id], tn = S('g', { class: 'mp-train' });
           tn.append(S('circle', { class: 'ring', r: 15, stroke: col }), S('polygon', { points: '-15,-9 17,-9 13,9 -19,9', stroke: col }));
           tn.style.transform = 'translate(' + (from == null ? xk : from.x) + 'px,' + (from == null ? ly : from.y) + 'px)';
           svg.append(tn); seen[id] = { x: xk, y: ly };
@@ -341,6 +393,10 @@
     T.toast('บันทึกแล้ว: เพิ่ม ' + add + ' · ติ๊กเปลี่ยน ' + tick + ' · ลบ ' + gone, () => { restore(before); noteDirty = false; }, 'เลิกทำ', 9000);
   }
   function drawNote() {
+    if (gmode()) {
+      const d = empty('Notepad ใช้กับงานส่วนตัว', 'งานของ Group สั่งและส่งกันทีละข้อ กดปุ่ม งานส่วนตัว ด้านบนเพื่อพิมพ์รายการของตัวเอง');
+      stage.replaceChildren(d); stage.classList.add('text'); return;
+    }
     const wrap = el('div', 'np'), ta = el('textarea', 'np-text'), sideBox = el('div', 'np-side'), state = el('span');
     if (!noteDirty) noteText = toText();
     ta.value = noteText; ta.spellcheck = false; ta.setAttribute('aria-label', 'รายการงานทั้งหมดเป็นข้อความ');
@@ -393,18 +449,38 @@
     if (!on) return;
     if (view === 'flow') drawFlow(); else if (view === 'map') drawMap(); else if (view === 'guide') drawGuide(); else drawNote();
     drawHead(); drawSum();
+    if (refit && cam[view]) { refit = false; fitAll(.6); }
+    if (enter) { enter = false; arrive(); }
+    flash = null;
+  }
+  // The entrance, played when the big screen opens or the view changes (never on an ordinary redraw):
+  // cards and stops come in one after another, and the wires and lines draw themselves.
+  function arrive() {
+    if (calm()) return;
+    const each = (sel, frames, step, ms) => Array.prototype.forEach.call(stage.querySelectorAll(sel), (n, i) => T.tween(n, frames, { duration: ms || 420, delay: Math.min(i, 22) * step, easing: T.BACK, fill: 'backwards' }));
+    each('.fb-work', [{ opacity: 0, transform: 'translateX(-40px) skewX(-8deg)' }, { opacity: 1, transform: 'none' }], 60, 460);
+    each('.fb-card,.gd-card', [{ opacity: 0, transform: 'translateY(22px) scale(.94)' }, { opacity: 1, transform: 'none' }], 38, 460);
+    each('.np,.bg-empty', [{ opacity: 0 }, { opacity: 1 }], 0, 320);
+    Array.prototype.forEach.call(stage.querySelectorAll('.fb-wires path,.mp-line'), (n) => {
+      let len = 0; try { len = n.getTotalLength(); } catch (e) { return; }
+      if (len) T.tween(n, [{ strokeDasharray: len, strokeDashoffset: len }, { strokeDasharray: len, strokeDashoffset: 0 }], { duration: 760, easing: 'cubic-bezier(.2,.9,.2,1)' });
+    });
+    each('.mp-st circle:not(.mp-ping)', [{ r: '0px' }, { r: '8px' }], 28, 380);
+    each('.mp-st text,.mp-name,.mp-count,.mp-hub', [{ opacity: 0 }, { opacity: 1 }], 24, 360);
+    each('.mp-train', [{ opacity: 0 }, { opacity: 1 }], 0, 700);
   }
   let timer = 0;
   new MutationObserver(() => {
     if (!on) return;
     clearTimeout(timer);
-    timer = setTimeout(() => { snap(); const a = document.activeElement; if (view === 'guide' || (view === 'note' && (noteDirty || (a && a.classList && a.classList.contains('np-text'))))) { drawHead(); drawSum(); return; } if (a && a.classList && a.classList.contains('fb-edit')) return; draw(); }, 60);
-  }).observe($('board'), { childList: true, subtree: true });
+    timer = setTimeout(() => { if (!gmode()) snap(); const a = document.activeElement; if (view === 'guide' || (view === 'note' && (noteDirty || (a && a.classList && a.classList.contains('np-text'))))) { drawHead(); drawSum(); return; } if (a && a.classList && a.classList.contains('fb-edit')) return; draw(); }, 60);
+  }).observe(document.querySelector('.scroll') || $('board'), { childList: true, subtree: true });
+  if ($('gmode')) new MutationObserver(() => { if (on) { clearTimeout(timer); timer = setTimeout(draw, 60); } }).observe($('gmode'), { childList: true, subtree: true });
   function set(v, silent) {
     v = !!v; if (v === on) return;
     on = v; root.classList.toggle('xbig', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false'); W.big(on); closePop();
     if (!silent) T.setPref('big', on);
-    if (on) { hist = []; hi = -1; snap(); noteDirty = false; trainAt = {}; fitted = {}; draw(); setTimeout(() => { if (on && cam[view]) { fitted[view] = 1; fitAll(.6); } }, 260); }
+    if (on) { hist = []; hi = -1; snap(); noteDirty = false; trainAt = {}; fitted = {}; enter = true; draw(); if (!calm()) T.tween(pane, [{ opacity: 0, transform: 'translateX(70px)' }, { opacity: 1, transform: 'none' }], { duration: 460, easing: T.BACK }); setTimeout(() => { if (on && cam[view]) { fitted[view] = 1; fitAll(.6); } }, 260); }
     else { stage.replaceChildren(); if (T.refit) setTimeout(T.refit, 120); }
   }
   btn.onclick = () => set(!on);

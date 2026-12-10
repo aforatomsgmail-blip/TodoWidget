@@ -1,5 +1,5 @@
 {
- "version": "1.5.0",
- "sha256": "bfb9f96a803188d6a83515c0680def9a06a5b6d7cf0df0c7792d57912d489d0c",
- "notes": "จอใหญ่ วิธีใช้ในแอป English mode"
+ "version": "1.6.0",
+ "sha256": "d9a1441ea06406dc2e1816c00e85e91b748748c88b1fe1af232dfde1c6c498dc",
+ "notes": "Group ในจอใหญ่ ปุ่มย่อเพลง/งาน Locked In ลากได้ อนิเมชันใหม่"
 }

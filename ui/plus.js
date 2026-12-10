@@ -289,6 +289,24 @@
     if (T.prefs.lockin === true) set(true, true);
   }
 
+  // Two small buttons under the top bar fold the music part or the task part away, each on its own (computer).
+  function folds(T) {
+    var root = document.documentElement, deck = T.$('deck'), bar = el('div', 'xfold'); if (!deck) return;
+    bar.setAttribute('role', 'group');
+    function part(key, label, sel) {
+      var b = el('button', 'chip', label); b.type = 'button';
+      function show(move) {
+        var hid = T.prefs[key] === true;
+        root.classList.toggle('x' + key, hid); b.classList.toggle('on', !hid); b.setAttribute('aria-pressed', hid ? 'false' : 'true'); b.title = (hid ? 'กาง' : 'ย่อ') + label;
+        if (move && !hid) Array.prototype.forEach.call(document.querySelectorAll(sel), function (n, i) { T.tween(n, [{ opacity: 0, transform: 'translateY(-12px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: i * 45, easing: T.BACK, fill: 'backwards' }); });
+      }
+      b.onclick = function () { T.setPref(key, T.prefs[key] !== true); show(true); };
+      show(false); return b;
+    }
+    bar.append(part('foldMusic', 'เพลง', '#deck,#linkForm,#plist'), part('foldTasks', 'งาน', '#gmode,.xbar,.scroll,#foot'));
+    deck.parentNode.insertBefore(bar, deck);
+  }
+
   // Song search (computer): type a song name in the link box and press Enter. The program reads YouTube's
   // own results; each one can be played straight away ("Play") or kept in a playlist ("+ Playlist").
   function songs(T) {
@@ -523,7 +541,7 @@
     }
 
     // ----- the phone app's own screen: a backdrop, and the day at a glance above everything else -----
-    if (T.ANDROID) { pages(T); glance(T, find); } else { desk(T, find); lockin(T); songs(T); }
+    if (T.ANDROID) { pages(T); glance(T, find); } else { desk(T, find); lockin(T); songs(T); folds(T); }
 
     // the phone's own switches, added to the settings panel each time the main script redraws it
     var box = T.$('settings');

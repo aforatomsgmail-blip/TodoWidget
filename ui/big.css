@@ -140,3 +140,25 @@ html.xbig #xbig{position:fixed;left:400px;top:0;right:0;bottom:0;display:flex;fl
 .gd-card h3{margin:0 0 8px;font-family:var(--display);font-style:italic;font-weight:900;font-size:21px;line-height:1.15}
 .gd-card ul{list-style:none;margin:0;padding:0;display:grid;gap:7px}
 .gd-card li{padding-left:14px;border-left:3px solid rgba(255,255,255,.3);font-size:14px;line-height:1.45}
+
+/* ----- which list the workspace shows (the same two modes as above the list) ----- */
+.bg-mode{position:relative;isolation:isolate;height:28px;padding:0 12px;font-family:var(--display);font-style:italic;font-weight:900;font-size:13px;color:var(--w);white-space:nowrap;transition:transform .2s var(--back),color .15s}
+.bg-mode::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(255,255,255,.12);transform:skewX(-10deg);transition:background .15s}
+.bg-mode:hover{transform:translateY(-2px)}
+.bg-mode[aria-pressed="true"]{color:var(--w)}
+.bg-mode[aria-pressed="true"]::before{background:var(--red)}
+.fb-tick:disabled{opacity:.35;cursor:default}
+
+/* ----- motion: a tick stamps, a station rings, hovering a card lifts it, the open tab slides its ink in ----- */
+.fb-task.flash .fb-tick{animation:stamp .4s var(--back)}
+.fb-task.flash span{animation:fbstrike .5s var(--ease) backwards}
+@keyframes fbstrike{from{opacity:1;letter-spacing:.04em}}
+.mp-ping{fill:none;stroke-width:3;animation:mpping .9s ease-out forwards;pointer-events:none}
+@keyframes mpping{from{r:8px;opacity:.95}to{r:34px;opacity:0}}
+.fb-card,.gd-card{transition:transform .28s var(--back)}
+.fb-card:hover{transform:translateY(-3px)}
+.gd-card:hover{transform:translateX(5px)}
+.bg-tab::after{content:"";position:absolute;left:8px;right:8px;bottom:-4px;height:3px;background:var(--red);transform:skewX(-30deg) scaleX(0);transform-origin:left;transition:transform .32s var(--back)}
+.bg-tab[aria-selected="true"]::after{transform:skewX(-30deg) scaleX(1)}
+.bg-next button:active,.bg-btn:active,.bg-tab:active,.bg-mode:active{transform:scale(.92)}
+.mp-st circle{transition:r .2s var(--back),fill .3s}
