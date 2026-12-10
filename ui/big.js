@@ -232,6 +232,9 @@
       name.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ · ลากหัวการ์ดเพื่อย้ายที่ หรือวางบน Work อื่นเพื่อย้ายโปรเจกต์';
       name.ondblclick = () => edit(name, p.name, (v) => { p.name = v; });
       grab(h, c, p.id, p);
+      h.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); T.music.menu(e.clientX, e.clientY, [{ head: clip(p.name, 30) },
+        { label: 'เปลี่ยนชื่อ', run: () => edit(name, p.name, (v) => { p.name = v; }) },
+        { label: 'ลบโปรเจกต์นี้', run: () => dropAll(p.name, (x) => x.id === p.id || (T.isT(x) && x.project === p.id)) }]); };
       const inp = el('input', 'fb-new'); inp.type = 'text'; inp.maxLength = 300; inp.placeholder = '+ เพิ่มงาน แล้วกด Enter'; inp.setAttribute('aria-label', 'เพิ่มงานใน ' + p.name);
       inp.onkeydown = (e) => {
         e.stopPropagation();
@@ -252,6 +255,12 @@
     return c;
   }
   let refocus = null;
+  // deletes a Work or a project with everything in it; the toast offers undo
+  function dropAll(label, gone) {
+    const all = items(), before = JSON.stringify(all);
+    for (let i = all.length - 1; i >= 0; i--) if (gone(all[i])) all.splice(i, 1);
+    commit(); T.toast('ลบ “' + clip(label, 24) + '” แล้ว', () => { restore(before); draw(); }, 'เลิกทำ', 9000);
+  }
   // Where the person dragged things, kept as an offset from the tidy layout: a Work carries its whole group, a Project card moves alone.
   let off = (T.prefs.bigOff && typeof T.prefs.bigOff === 'object' && !Array.isArray(T.prefs.bigOff)) ? T.prefs.bigOff : {}, parts = null, mv = null;
   const offOf = (id) => { const o = id && off[id]; return Array.isArray(o) ? o : [0, 0]; };
@@ -298,6 +307,11 @@
       if (w.id) {
         wn.dataset.w = w.id;
         name.title = 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ · ลากเพื่อย้ายทั้งกลุ่ม'; name.ondblclick = () => edit(name, w.name, (v) => { w.name = v; });
+        wn.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); const pids = {}; g.ps.forEach((o) => { if (o.p.id) pids[o.p.id] = 1; });
+          T.music.menu(e.clientX, e.clientY, [{ head: clip(w.name, 30) },
+            { label: 'เปลี่ยนชื่อ', run: () => edit(name, w.name, (v) => { w.name = v; }) },
+            { label: '+ โปรเจกต์', run: () => add && add.click() },
+            { label: 'ลบ Work นี้ทั้งหมด', run: () => dropAll(w.name, (x) => x.id === w.id || (T.isP(x) && pids[x.id]) || (T.isT(x) && pids[x.project])) }]); };
       }
       const key = w.id || (w.g ? null : '~' + w.name);
       if (key) { wn.title = 'ลากเพื่อย้าย Work พร้อมการ์ดทั้งกลุ่ม'; grab(wn, wn, key, null); }
@@ -441,7 +455,7 @@
   const notePics = [];
   function saveNote() {
     const rows = parse(noteText);
-    if (!rows.some((r) => r.k === 't') && !rows.length) { T.toast('ยังไม่มีอะไรให้บันทึก พิมพ์งานขึ้นต้นด้วย - ก่อน'); return; }
+    if (!rows.length && !items().some((x) => T.isT(x) || T.isP(x) || T.isW(x))) { T.toast('ยังไม่มีอะไรให้บันทึก พิมพ์งานขึ้นต้นด้วย - ก่อน'); return; }
     const all = items(), before = JSON.stringify(all), now = Date.now(), keep = new Set(), known = {};
     all.filter(T.isP).forEach((p) => { known[p.id] = 1; });
     let w = null, p = null, n = 0, add = 0, tick = 0, pin = 0;
