@@ -272,13 +272,34 @@
     btn.setAttribute('aria-label', 'Locked In เหลือแค่เพลงกับปุ่มควบคุม ที่มุมขวาล่างของจอ');
     btn.innerHTML = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 6.5h7V12h-7zM5 6.5V4.4a2 2 0 0 1 4 0v2.1"/></svg>';
     mini.parentNode.insertBefore(btn, mini);
-    function set(on, quiet) {
+    // Tasks only: the list by itself with a small bar on top. It is what "งาน" gives on both buttons:
+    // docked at the corner (Locked In → งาน) or as a small window where the widget was (shrink → งาน).
+    var tbar = el('div', 'xtbar'), tcount = el('span', 'count'), tout = el('button', 'dbtn sm'), top = document.querySelector('.top'), count = T.$('count');
+    tout.type = 'button'; tout.innerHTML = out.innerHTML; tbar.append(el('b', null, 'งาน'), tcount, tout);
+    if (top && top.parentNode) top.parentNode.insertBefore(tbar, top.nextSibling);
+    if (count && window.MutationObserver) { var mirror = function () { tcount.textContent = count.textContent; }; new MutationObserver(mirror).observe(count, { childList: true, characterData: true, subtree: true }); mirror(); }
+    function tasksMode(m) {
+      root.classList.toggle('xtonly', !!m); root.classList.toggle('xlockt', m === 'lock');
+      tout.title = m === 'lock' ? 'ออกจาก Locked In' : 'ขยายกลับเต็ม'; tout.setAttribute('aria-label', tout.title);
+    }
+    function miniTasks(on) { T.setPref('miniTasks', !!on); tasksMode(on ? 'mini' : null); if (T.refit) setTimeout(T.refit, 60); }
+    T.miniTasks = miniTasks;
+    tout.onclick = function () { if (root.classList.contains('xlockt')) set(false); else miniTasks(false); };
+    function set(on, quiet, kind) {
       if (on && !(W && W.lockin)) { T.toast('ปิดแล้วเปิดโปรแกรมใหม่หนึ่งรอบก่อน ถึงจะใช้ Locked In ได้', null, null, 6000); return; }
-      root.classList.toggle('xlock', !!on);
+      kind = on ? (kind || (T.prefs.lockKind === 'tasks' ? 'tasks' : 'music')) : null;
+      if (on && T.prefs.lockKind !== kind) T.setPref('lockKind', kind);
+      root.classList.toggle('xlock', kind === 'music');
+      tasksMode(kind === 'tasks' ? 'lock' : (!on && T.prefs.miniTasks === true ? 'mini' : null));
       if (W && W.lockin) W.lockin(!!on);
       if (!quiet) T.setPref('lockin', !!on);
+      if (!on && T.refit) setTimeout(T.refit, 120);
     }
-    btn.onclick = function () { set(true); };
+    // the padlock asks what to keep at the corner
+    btn.onclick = function () {
+      var r = btn.getBoundingClientRect();
+      T.music.menu(r.left - 60, r.bottom + 6, [{ head: 'Locked In ที่มุมจอ' }, { label: 'เพลง', run: function () { set(true, false, 'music'); } }, { label: 'งาน', run: function () { if (T.prefs.miniTasks === true) T.setPref('miniTasks', false); set(true, false, 'tasks'); } }]);
+    };
     out.onclick = function () { set(false); };
     // the song's video, as a small picture sitting on the strip (the program places it); this button hides or shows it
     var vid = el('button', 'mode xvid'), rep = T.$('repBtn'); vid.type = 'button';
@@ -286,7 +307,7 @@
     function vidShow() { var on = T.prefs.lockVideo !== false; vid.setAttribute('aria-pressed', on ? 'true' : 'false'); vid.title = on ? 'ซ่อนวิดีโอของเพลง' : 'แสดงวิดีโอของเพลง'; vid.setAttribute('aria-label', vid.title); }
     vid.onclick = function () { T.setPref('lockVideo', T.prefs.lockVideo === false); vidShow(); };
     if (rep) { rep.after(vid); vidShow(); }
-    if (T.prefs.lockin === true) set(true, true);
+    if (T.prefs.lockin === true) set(true, true); else if (T.prefs.miniTasks === true && T.prefs.mini !== true) tasksMode('mini');
   }
 
   // Two small buttons under the top bar fold the music part or the task part away, each on its own (computer).
@@ -305,22 +326,14 @@
     }
     bar.append(part('foldMusic', 'เพลง', '#deck,#linkForm,#plist'), part('foldTasks', 'งาน', '#gmode,.xbar,.scroll,#foot'));
     deck.parentNode.insertBefore(bar, deck);
-    // The shrink button on the top bar asks which part to keep: music only (the small player), or tasks only
-    // (the widget without the music part). Pressed again while it shows tasks only, it brings the music back.
+    // The shrink button on the top bar asks which part to keep: music only (the small player) or tasks only (the list by itself).
     var mini = T.$('miniBtn'), musicOnly = mini && mini.onclick;
     if (!mini || !musicOnly) return;
-    function tasksOnly(on) {
-      T.setPref('foldMusic', !!on); root.classList.toggle('xfoldMusic', !!on); markMini();
-      var chip = bar.firstChild; if (chip) { chip.classList.toggle('on', !on); chip.setAttribute('aria-pressed', on ? 'false' : 'true'); }
-      if (!on) Array.prototype.forEach.call(document.querySelectorAll('#deck,#linkForm,#plist'), function (n, i) { T.tween(n, [{ opacity: 0, transform: 'translateY(-12px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: i * 45, easing: T.BACK, fill: 'backwards' }); });
-    }
-    function markMini() { var on = T.prefs.foldMusic === true; mini.setAttribute('aria-pressed', on ? 'true' : 'false'); mini.title = on ? 'กางเพลงกลับมา' : 'ย่อ: เลือกเหลือแค่เพลง หรือเหลือแค่งาน'; mini.setAttribute('aria-label', mini.title); }
+    mini.title = 'ย่อ: เลือกเหลือแค่เพลง หรือเหลือแค่งาน'; mini.setAttribute('aria-label', mini.title);
     mini.onclick = function () {
-      if (T.prefs.foldMusic === true) { tasksOnly(false); return; }
       var r = mini.getBoundingClientRect();
-      T.music.menu(r.left - 60, r.bottom + 6, [{ head: 'ย่อวิดเจ็ต' }, { label: 'เหลือแค่เพลง', run: function () { musicOnly.call(mini); } }, { label: 'เหลือแค่งาน', run: function () { tasksOnly(true); } }]);
+      T.music.menu(r.left - 60, r.bottom + 6, [{ head: 'ย่อวิดเจ็ต' }, { label: 'เหลือแค่เพลง', run: function () { if (T.prefs.miniTasks === true && T.miniTasks) T.miniTasks(false); musicOnly.call(mini); } }, { label: 'เหลือแค่งาน', run: function () { if (T.miniTasks) T.miniTasks(true); } }]);
     };
-    markMini();
   }
 
   // Song search (computer): type a song name in the link box and press Enter. The program reads YouTube's

@@ -275,7 +275,7 @@ ipcMain.on('data:items', (e, items) => {
 ipcMain.on('prefs:set', (e, key, value) => {
   if (!mine(e) || typeof key !== 'string' || key.length > 40) return;
   state.prefs[key] = value; persist();
-  if (key === 'lockVideo' || key === 'lowRam') ytPlace(ytLastS);
+  if (key === 'lockVideo' || key === 'lowRam' || key === 'lockKind') ytPlace(ytLastS);
 });
 function sizeTo(h) {
   h = Math.round(Number(h));
@@ -541,7 +541,7 @@ function ytVolume() {
   const n = Math.round(Math.max(0, Math.min(1, ytVol)) * 100);
   return ytRun(ytJS(`if(p&&p.setVolume){p.setVolume(${n});if(${n}>0&&p.isMuted&&p.isMuted()&&!p.classList.contains('ad-showing'))p.unMute()}else if(v){v.volume=${n}/100;v.muted=false}`));
 }
-function ytVideoOn() { return docked && !lowRam() && state.prefs.lockVideo !== false; }
+function ytVideoOn() { return docked && !lowRam() && state.prefs.lockKind !== 'tasks' && state.prefs.lockVideo !== false; }
 function ytWindow() {
   if (yt && !yt.isDestroyed()) return yt;
   yt = new BrowserWindow({

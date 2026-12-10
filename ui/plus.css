@@ -276,8 +276,22 @@ html.lowram .xvid{display:none!important}
 /* (the two buttons show on the big screen; on the widget the shrink button on the top bar gives the same choice) */
 .xfold{flex:none;display:none;gap:6px;padding:0 14px 0 8px}
 html.xbig .xfold{display:flex}
-html.xfoldMusic:not(.xlock):not(.mini) #deck,html.xfoldMusic:not(.xlock):not(.mini) #linkForm,html.xfoldMusic:not(.xlock):not(.mini) #plist,html.xfoldMusic:not(.xlock):not(.mini) #xfind{display:none!important}
+html.xbig.xfoldMusic #deck,html.xbig.xfoldMusic #linkForm,html.xbig.xfoldMusic #plist,html.xbig.xfoldMusic #xfind{display:none!important}
 html.xbig.xfoldTasks #gmode,html.xbig.xfoldTasks .xbar,html.xbig.xfoldTasks .scroll,html.xbig.xfoldTasks #foot,html.xbig.xfoldTasks #search{display:none!important}
 /* Locked In: the strip can be dragged by its body; it opens at the bottom-right corner every time */
 html.xlock .deck{app-region:drag;-webkit-app-region:drag;cursor:grab}
 html.xlock .deck button,html.xlock .deck input{app-region:no-drag;-webkit-app-region:no-drag}
+
+/* ----- tasks only: the list by itself under a small bar. Shrink → งาน leaves it where the widget was;
+   Locked In → งาน docks it at the bottom-right corner (it can be dragged by the bar). ----- */
+.xtbar{display:none}
+html.xtonly .top,html.xtonly #deck,html.xtonly #linkForm,html.xtonly #plist,html.xtonly #xfind,html.xtonly #settings,html.xtonly #tools,html.xtonly #search,html.xtonly #foot,html.xtonly .bd,html.xtonly .stage,html.xtonly #mas,html.xtonly #mhands,html.xtonly .xfold,html.xtonly #newProj{display:none!important}
+html.xtonly .shell{padding:8px 10px 10px 8px;gap:7px}
+html.xtonly .xtbar{position:relative;isolation:isolate;flex:none;display:flex;align-items:center;gap:10px;margin:0 4px 0 8px;padding:6px 8px 7px 14px;app-region:drag;-webkit-app-region:drag;cursor:grab}
+html.xtonly .xtbar::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--k);transform:skewX(-10deg);box-shadow:inset 3px 0 0 var(--red),0 6px 14px rgba(0,0,0,.4)}
+.xtbar b{flex:1;font-family:var(--display);font-style:italic;font-weight:900;font-size:16px}
+.xtbar button{app-region:no-drag;-webkit-app-region:no-drag}
+.xtbar svg{stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:square}
+html.xtonly .scroll{padding-top:4px;-webkit-mask-image:none;mask-image:none}
+html.xlockt #gmode,html.xlockt .xfil{display:none!important}
+html.xlockt .scroll{max-height:250px}
