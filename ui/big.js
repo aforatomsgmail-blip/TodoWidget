@@ -354,7 +354,7 @@
   function parse(text) {
     const rows = [];
     String(text).split(/\r?\n/).forEach((line) => {
-      let s = line.trim(); if (!s) return;
+      let s = line.trim(); if (!s || /^#+$/.test(s)) return;
       let m;
       if ((m = /^##\s*(.+)$/.exec(s))) { rows.push({ k: 'p', name: m[1].trim().slice(0, 200) }); return; }
       if ((m = /^#\s*(.+)$/.exec(s))) { rows.push({ k: 'w', name: m[1].trim().slice(0, 200) }); return; }
@@ -407,9 +407,27 @@
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNote(); }
       else if (e.key === 'Tab') { e.preventDefault(); ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); }
     };
+    // + Work / + Project / + Note: write the line for you at the cursor, with its name selected so typing replaces it
+    const en = !!(window.TWI && window.TWI.en);
+    const addLine = (pre, name, gap) => {
+      const v = ta.value, at = ta.selectionStart, ls = v.lastIndexOf('\n', at - 1) + 1, e = v.indexOf('\n', at), le = e < 0 ? v.length : e;
+      const blank = !v.slice(ls, le).trim(), a = blank ? ls : le, b = blank ? le : a, before = v.slice(0, a);   // an empty line is used as it is, otherwise the new line goes below
+      const text = (blank ? '' : '\n') + (gap && before.trim() && !(blank && /(^|\n)[ \t]*\n$/.test(before)) ? '\n' : '') + pre + name;
+      ta.focus(); ta.setSelectionRange(a, b);
+      if (!document.execCommand('insertText', false, text)) ta.setRangeText(text, a, b, 'end');
+      const s = a + text.length - name.length; ta.setSelectionRange(s, s + name.length); ta.oninput();
+      // keep the new line in sight: the end of the text goes to the bottom, anything else is brought near the middle when it is outside
+      const lh = parseFloat(getComputedStyle(ta).lineHeight) || 24, y = (ta.value.slice(0, s).split('\n').length - 1) * lh;
+      if (!ta.value.slice(s + name.length).trim()) ta.scrollTop = ta.scrollHeight;
+      else if (y < ta.scrollTop + lh || y > ta.scrollTop + ta.clientHeight - lh * 3) ta.scrollTop = Math.max(0, y - ta.clientHeight / 2);
+    };
+    const adds = el('div', 'np-add');
+    adds.append(tool('+ Work', 'เพิ่มบรรทัด Work ใหม่ตรงที่เคอร์เซอร์อยู่', () => addLine('# ', en ? 'New Work' : 'Work ใหม่', true)),
+      tool('+ Project', 'เพิ่มบรรทัดโปรเจกต์ใหม่ตรงที่เคอร์เซอร์อยู่', () => addLine('## ', en ? 'New project' : 'โปรเจกต์ใหม่', true)),
+      tool('+ Note', 'เพิ่มบรรทัดงานใหม่ตรงที่เคอร์เซอร์อยู่', () => addLine('- [ ] ', en ? 'New task' : 'งานใหม่', false)));
     const save = tool('บันทึกเป็นงาน', 'เขียนข้อความนี้กลับเป็นรายการงาน (Ctrl+S)', saveNote, 'red'), reload = tool('ดึงจากรายการใหม่', 'ทิ้งที่พิมพ์ไว้ แล้วเขียนข้อความใหม่จากรายการงานตอนนี้', () => { noteDirty = false; draw(); });
     const how = document.createElement('code'); how.textContent = '# ชื่อ Work\n## ชื่อโปรเจกต์\n- [ ] งานที่ยังไม่เสร็จ\n- [x] งานที่เสร็จแล้ว\n- งานใหม่ พิมพ์แค่นี้ก็ได้';
-    sideBox.append(el('b', null, 'Notepad'), el('span', null, 'พิมพ์ทั้งรายการเป็นข้อความ แล้วกดบันทึก งานที่ลบออกจากข้อความจะถูกลบจากรายการด้วย (กดเลิกทำได้) ลงท้ายบรรทัดด้วย ✅ ก็นับว่าเสร็จ'), how, save, reload, state);
+    sideBox.append(el('b', null, 'Notepad'), adds, el('span', null, 'พิมพ์ทั้งรายการเป็นข้อความ แล้วกดบันทึก งานที่ลบออกจากข้อความจะถูกลบจากรายการด้วย (กดเลิกทำได้) ลงท้ายบรรทัดด้วย ✅ ก็นับว่าเสร็จ'), how, save, reload, state);
     wrap.append(ta, sideBox); stage.replaceChildren(wrap); stage.classList.add('text'); mark();
   }
 

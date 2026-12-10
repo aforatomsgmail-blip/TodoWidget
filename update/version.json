@@ -1,5 +1,5 @@
 {
- "version": "1.6.2",
- "sha256": "488cac540217800f6dc368e2f9abdd60c30a175281d1773f70cfbcc0b609378e",
- "notes": "ปุ่ม Locked In และปุ่มย่อ เลือกได้ทั้งคู่: เพลง หรือ งาน"
+ "version": "1.6.3",
+ "sha256": "fe41d38c394bd1ee14cf2a6186d25dca1c5d996e459f09c29fe5a26cd5c6f07b",
+ "notes": "Notepad มีปุ่ม + Work, + Project, + Note"
 }

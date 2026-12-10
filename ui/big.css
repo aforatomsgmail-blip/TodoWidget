@@ -124,6 +124,8 @@ html.xbig #xbig{position:fixed;left:400px;top:0;right:0;bottom:0;display:flex;fl
 .np-side{display:flex;flex-direction:column;gap:10px;font-size:13px;color:var(--dim);min-width:0}
 .np-side b{font-family:var(--display);font-style:italic;font-weight:900;font-size:17px;color:var(--w)}
 .np-side code{display:block;padding:8px 10px;background:rgba(255,255,255,.08);color:var(--w);font-family:inherit;font-size:13px;line-height:1.6;white-space:pre}
+.np-add{display:flex;flex-wrap:wrap;gap:6px}
+.np-add .bg-btn{padding:0 10px}
 .np-side .bg-btn{justify-self:start;align-self:flex-start;height:32px;padding:0 14px;font-size:14px}
 .np-dirty{color:#ffc400}
 
